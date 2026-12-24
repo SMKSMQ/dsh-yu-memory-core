@@ -1,0 +1,43 @@
+{
+  "name": "dsh-yu-memory-core",
+  "version": "0.24.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "记忆核心：随 DSH 插件挂载的独立长期记忆系统（内测版）。含候选/小账本/收料、工作教训候选（知识卡胚子）与收尾提名、初筛/人工复核转正或丢弃/降权/巩固日志、线索抽取/范围匹配/IDF 相关度与综合分召回/出图任务词扩展/新会话开工速览/用到记账、挂念账、权重账本/衰减/豁免/索引重建/可校验备份与谨慎恢复、自动事件持久记录、定时整理/间隔复核/每轮自动预召回，以及同源的五块前端（记忆图书馆/复核收件箱/回忆测试台/挂念账/运行与设置）、随包 AI 使用规约（含小账本日常用法）和首次使用欢迎指引。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "docs/给AI的记忆核心使用规约.md",
+    "docs/内测用户手册.md",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node test/step1.test.mjs && node test/step2.test.mjs && node test/step3.test.mjs && node test/step4.test.mjs && node test/step5.test.mjs && node test/step6.test.mjs && node test/step7.test.mjs && node test/step8.test.mjs && node test/step9.test.mjs && node test/step10.test.mjs && node test/step11.heart.test.mjs && node test/step12.recovery.test.mjs && node test/step13.worklesson.test.mjs"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Memory Core",
+    "description": "Memory-core: an independent long-term memory plugin that reads and writes only its current store (the memory directory chosen by the user). It manages candidates, journals, long-term anchor/knowledge cards, usage, open loops, indexes, backups and settings, with scheduled maintenance, interval review reminders, per-turn automatic recall and dynamic reminders."
+  }
+}

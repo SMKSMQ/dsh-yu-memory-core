@@ -1,0 +1,13 @@
+# 记忆核心：独立的长期记忆插件，只读写配置的数据根
+- insert:
+    - id: yu-memory-core
+      name: dsh-yu-memory-core
+      config:
+        root: 'D:\yu-memory-beta'
+        useBonus: 0.2
+        useCap: 2
+        decayDays: 7
+        decayStep: 0.1
+        decayCap: 0.4
+        demoteDays: 7
+        recallTopK: 6
