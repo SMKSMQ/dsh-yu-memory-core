@@ -573,9 +573,10 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.equal(mod.__test.GUIDE_EVENT, 'ymc:open-onboarding')
   assert.match(JSON.stringify(guidePages), /不会擅自入馆/)
   assert.match(JSON.stringify(guidePages), /不要.*密码|不要放密码|密码、身份凭证/)
-  assert.match(JSON.stringify(guidePages), /旧卡目前不能直接改/)
+  assert.match(JSON.stringify(guidePages), /旧卡也能在图书馆里修订、归档或退役/)
+  assert.match(JSON.stringify(guidePages), /豁免标记的核心记忆只随插件结构升级/)
   const guideText = guidePages.map((p) => [p.title, p.lead, ...p.points.map((v) => v.title + v.text), p.note].join('')).join('')
-  const testTokens = [process.env.USERNAME || '', path.join(os.homedir(), 'private-memory'), 'cand-202612', 'pend-202612'].filter((x) => x.length >= 7)
+const testTokens = [process.env.USERNAME || '', 'D:\\real-user-memory', 'cand-202612', 'pend-202612'].filter((x) => x.length >= 7)
   assert.equal(testTokens.some((x) => guideText.includes(x)), false, '给朋友的欢迎信不能夹带本机真实记忆内容或私有路径')
   // 星图滚轮缩放：纯函数验证以指针为锚点、倍率/上下限、行模式换算；页面级滚轮不被全局劫持。
   const wheel = mod.__test && mod.__test.starWheelView
@@ -657,7 +658,7 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(src, /className: 'ymc-page-num'/)
   assert.match(src, /function pageLinks\(current, total\)/)
   assert.match(src, /\[12, 24, 48\]\.map\(\(n\) => h\('option'/)
-  assert.match(src, /selectedId \? h\(CardDialog, \{ id: selectedId, version, onClose: \(\) => setSelectedId\(null\) \}\) : null/)
+  assert.match(src, /selectedId \? h\(CardDialog, \{ id: selectedId, version, notify, bump, onClose: \(\) => setSelectedId\(null\) \}\) : null/)
   // 星图滚轮缩放只能由画布自己的非被动监听器消费；移出画布不拦截页面滚动。
   assert.match(src, /function starWheelView\(view, rectW, rectH, clientX, clientY, deltaY, deltaMode = 0\)/)
   assert.match(src, /wrap\.addEventListener\('wheel', onWheel, \{ passive: false \}\)/)
@@ -682,6 +683,39 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.equal(spacious.H, 1000)
   assert.equal(spacious.clusters.length, 25)
   assert.equal(spacious.stars.length, 390)
+  // v0.24.1 星核不再叠成一颗：任何主题里任意两颗星的最小间距都要守住，同时保持确定性。
+  const starCoreGap = mod.__test.STAR_CORE_GAP
+  const spreadStarCores = mod.__test.spreadStarCores
+  assert.equal(starCoreGap, 8)
+  assert.equal(typeof spreadStarCores, 'function')
+  for (const c of spacious.clusters) {
+    for (let i = 0; i < c.stars.length; i++) {
+      for (let j = i + 1; j < c.stars.length; j++) {
+        const d = Math.hypot(c.stars[i].x - c.stars[j].x, c.stars[i].y - c.stars[j].y)
+        assert.ok(d >= starCoreGap - 0.001, `${c.name} 的两颗星挤在一起：${d.toFixed(3)} < ${starCoreGap}`)
+      }
+    }
+  }
+  const seedPoints = [
+    { id: 'same-a', x: 10, y: 10 }, { id: 'same-b', x: 10, y: 10 },
+    { id: 'near-c', x: 10.8, y: 10.2 }, { id: 'near-d', x: 12, y: 9 }, { id: 'near-e', x: 11, y: 12 },
+    { id: 'far-f', x: 420, y: 310 },
+  ]
+  const spreadOnce = spreadStarCores(seedPoints.map((p) => ({ ...p })))
+  const spreadTwice = spreadStarCores(seedPoints.map((p) => ({ ...p })))
+  assert.deepEqual(spreadOnce, spreadTwice, '同一组星每次疏散到同一位置，不靠随机或时间')
+  for (let i = 0; i < spreadOnce.length; i++) {
+    for (let j = i + 1; j < spreadOnce.length; j++) {
+      assert.ok(Math.hypot(spreadOnce[i].x - spreadOnce[j].x, spreadOnce[i].y - spreadOnce[j].y) >= starCoreGap - 0.001)
+    }
+  }
+  assert.deepEqual(spreadOnce[5], seedPoints[5], '本来就不挤的星原位不动')
+  for (const p of spreadOnce.slice(0, 5)) assert.ok(Math.hypot(p.x - 11, p.y - 10.4) < 12, '只在原位置附近轻推，不被甩到别的星域')
+  assert.match(src, /function spreadStarCores\(points\)/)
+  assert.match(src, /const STAR_CORE_GAP = 8/)
+  assert.match(src, /if \(dist >= gap\) continue/)
+  assert.match(src, /const push = \(gap - dist\) \* 0\.5/)
+  assert.match(src, /c\.stars = spreadStarCores\(points\)/)
   const biggest = spacious.clusters[0]
   const second = spacious.clusters[1]
   assert.equal(biggest.count, 197)

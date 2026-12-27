@@ -207,7 +207,7 @@ window.__ModuleLoader__.load({
         lead: '记忆一旦被错记，会影响后面的每一次判断。所以我把“整理”和“决定”分得很清楚。',
         points: [
           { glyph: '问', title: '要不要留，由你点头', text: '自动整理只会把候选放到桌面上；不会自动转正、不会自动丢弃，也不会把预览过的内容算成“用过”。' },
-          { glyph: '改', title: '记错、过时，可以处理', text: '你可以在复核收件箱里转正、改写或丢掉新候选。已经入馆的旧卡目前不能直接改；哪里过时了，先用挂念账记下来。' },
+          { glyph: '改', title: '记错、过时，可以处理', text: '你可以在复核收件箱里转正、改写或丢掉新候选；入馆的旧卡也能在图书馆里修订、归档或退役，每一步都留底，可回退。带豁免标记的核心记忆只随插件结构升级，内容不拿来给用户改写。' },
           { glyph: '藏', title: '私事，要慎重写进来', text: '我的数据在你自己的电脑里，但被召回的卡会作为上下文交给模型。不要把我当密码箱，更不要放密码、身份凭证或别人的隐私。' },
         ],
         note: '复核和挂念，是你对我最直接的两个把手。',
@@ -240,7 +240,7 @@ window.__ModuleLoader__.load({
         lead: '它更像一位还在成长、会被你影响的小管家，而不是替你作决定的第二大脑。',
         points: [
           { glyph: '试', title: '你可以先这样用', text: '聊几天后打开收件箱复核；在挂念账写下下次想接着聊的事；到星图里搜一个熟悉的名字，或者点一个主题名进去看看。' },
-          { glyph: '缺', title: '现在还不会的', text: '长期旧卡还不能在线修改，知识来源和过期验证也还在路上。工作里可复用的经验可以先收成知识卡候选，但完整的任务记忆还没有；它们被记在挂念里，不会假装已经做好。' },
+          { glyph: '缺', title: '现在还不会的', text: '可信来源和过期验证还在路上；工作记忆只有一小步（能提名可迁移的教训候选）；神经关联召回也还没实现。它们被记在挂念里，不会假装已经做好。' },
           { glyph: '说', title: '发现问题，欢迎告诉我们', text: '哪句话被误记了、哪次没想起来、哪里难看或难用，都可以反馈。别把整个记忆库打包发出去；只摘相关片段，记得先遮住私事。' },
         ],
         note: '如果愿意，请告诉我：哪里帮到你了，哪里让你觉得不放心。',
@@ -373,7 +373,7 @@ window.__ModuleLoader__.load({
       return out
     }
 
-    function Library({ version }) {
+    function Library({ version, notify, bump }) {
       // 概览兜底常驻；目录与详情只在需要时请求。目录的分页/搜索/筛选全部在后端做，页面不再拿全量正文。
       const overview = useResource('/library/overview', version)
       const [query, setQuery] = useState('')
@@ -387,6 +387,7 @@ window.__ModuleLoader__.load({
       const [browsing, setBrowsing] = useState(false)
       const [viewMode, setViewMode] = useState('books')
       const [selectedId, setSelectedId] = useState(null)
+      const [maintOpen, setMaintOpen] = useState(false)
       useEffect(() => {
         const timer = setTimeout(() => setDebouncedQuery(query.trim()), 240)
         return () => clearTimeout(timer)
@@ -430,7 +431,8 @@ window.__ModuleLoader__.load({
         h('label', { className: 'ymc-check', htmlFor: 'ymc-library-used' }, h('input', { id: 'ymc-library-used', type: 'checkbox', checked: onlyUsed, onChange: (e) => { setOnlyUsed(e.target.checked); setPage(1) } }), '只看用过的'),
         h('div', { className: 'ymc-segment', role: 'group', 'aria-label': '目录排序' },
           h('button', { type: 'button', id: 'ymc-library-sort-topic', className: sort === 'topic' ? 'on' : '', 'aria-pressed': sort === 'topic', onClick: () => { setSort('topic'); setPage(1); setBrowsing(true) } }, '按主题'),
-          h('button', { type: 'button', id: 'ymc-library-sort-recent', className: sort === 'recent' ? 'on' : '', 'aria-pressed': sort === 'recent', onClick: () => { setSort('recent'); setPage(1); setBrowsing(true) } }, '按时间')))
+          h('button', { type: 'button', id: 'ymc-library-sort-recent', className: sort === 'recent' ? 'on' : '', 'aria-pressed': sort === 'recent', onClick: () => { setSort('recent'); setPage(1); setBrowsing(true) } }, '按时间')),
+        h('button', { type: 'button', id: 'ymc-library-maint', className: 'ymc-btn ymc-btn-secondary ymc-btn-small', onClick: () => setMaintOpen(true), title: '归档夹、退役区、维护记录与回退' }, '旧卡维护账'))
 
       const overviewView = h('div', { className: 'ymc-overview', id: 'ymc-library-overview' },
         h('div', { className: 'ymc-overview-cta' },
@@ -494,7 +496,8 @@ window.__ModuleLoader__.load({
           wantsCatalog ? catalogView : overviewView),
         viewMode === 'stars' ? h('div', { id: 'ymc-library-stars', role: 'tabpanel', 'aria-labelledby': 'ymc-mode-stars' }, h(StarMap, { version, onOpen: (id) => setSelectedId(id) })) : null,
         viewMode === 'time' ? h('div', { id: 'ymc-library-time', role: 'tabpanel', 'aria-labelledby': 'ymc-mode-time' }, h(Timeline, { version, onOpen: (id) => setSelectedId(id) })) : null,
-        selectedId ? h(CardDialog, { id: selectedId, version, onClose: () => setSelectedId(null) }) : null)
+        selectedId ? h(CardDialog, { id: selectedId, version, notify, bump, onClose: () => setSelectedId(null) }) : null,
+        maintOpen ? h(MaintenanceCenter, { version, notify, bump, onClose: () => setMaintOpen(false) }) : null)
     }
 
     /* ------------------------------------------------------------ 图书馆可视化：星图 / 时间线 */
@@ -531,6 +534,9 @@ window.__ModuleLoader__.load({
     const STAR_ZOOM_MAX = 2.4
     const STAR_PAN_X_MAX = 1300
     const STAR_PAN_Y_MAX = 800
+    // 星核之间的最小构图间距：稳定哈希偶尔把两张卡撒到几乎同一点（甚至不到 1 单位），
+    // 画出来会叠成一颗星，明明计数是 19 却只数得出 18。布局时做一遍确定性的轻推开。
+    const STAR_CORE_GAP = 8
     const STAR_FONT = '"Noto Serif SC","Songti SC","STSong","SimSun",serif'
 
     function starRgb(kind) { return kind === 'knowledge' ? STAR_KNOW : STAR_ANCHOR }
@@ -880,6 +886,41 @@ window.__ModuleLoader__.load({
       }
       return edges
     }
+    // 只挪“挤得太近”的点，成对沿连线方向各让一半；每次从原始哈希位置出发，结果稳定可重现。
+    // 疏散范围很小（几百张卡里最多挪几个构图单位），不改变主题归属、权重、连线关系或计数。
+    function spreadStarCores(points) {
+      const gap = STAR_CORE_GAP
+      for (let pass = 0; pass < 80; pass++) {
+        let biggestPush = 0
+        for (let i = 0; i < points.length; i++) {
+          for (let j = i + 1; j < points.length; j++) {
+            const a = points[i]
+            const b = points[j]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let dist = Math.hypot(dx, dy)
+            if (dist >= gap) continue
+            if (dist < 1e-6) {
+              // 几乎完全重合是极罕见情形：用两张卡 id 的稳定哈希定一个退让方向，不依赖运行时刻。
+              const angle = ((starRand(a.id + '|' + b.id + '|push') % 3600) / 10) * Math.PI / 180
+              dx = Math.cos(angle)
+              dy = Math.sin(angle)
+              dist = 1
+            }
+            const push = (gap - dist) * 0.5
+            const ux = dx / dist
+            const uy = dy / dist
+            a.x -= ux * push
+            a.y -= uy * push
+            b.x += ux * push
+            b.y += uy * push
+            if (push > biggestPush) biggestPush = push
+          }
+        }
+        if (biggestPush < 0.0005) break
+      }
+      return points
+    }
     function buildStarLayout(cards) {
       const W = STAR_MAP_W
       const H = STAR_MAP_H
@@ -935,16 +976,16 @@ window.__ModuleLoader__.load({
       }
       const stars = []
       for (const c of clusters) {
-        c.stars = c.items.map((card) => {
+        const points = c.items.map((card) => {
           // 稳定哈希把每张卡撒进星域：半径按 sqrt 取均匀面密度，再轻微向内聚拢、加一点径向抖动，避免整齐的向日葵螺旋看起来像算盘珠。
           const unit = (starRand(card.id + 'r') % 100000) / 100000
           const jitter = 0.86 + ((starRand(card.id + 'rr') % 1000) / 1000) * 0.18
           const angle = ((starRand(card.id + 'a') % 100000) / 100000) * STAR_TAU
           const rad = c.cloudR * Math.pow(unit, 0.56) * jitter
-          const star = { card, id: card.id, x: c.cx + Math.cos(angle) * rad, y: c.cy + Math.sin(angle) * rad, topic: c.name, phase: ((starRand(card.id + 'p') % 10000) / 10000) * STAR_TAU }
-          stars.push(star)
-          return star
+          return { card, id: card.id, x: c.cx + Math.cos(angle) * rad, y: c.cy + Math.sin(angle) * rad, topic: c.name, phase: ((starRand(card.id + 'p') % 10000) / 10000) * STAR_TAU }
         })
+        c.stars = spreadStarCores(points)
+        for (const star of c.stars) stars.push(star)
         c.edges = starEdges(c.stars)
         c.flows = starFlowPlan(c)
       }
@@ -1882,9 +1923,26 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function CardDialog({ id, version, onClose }) {
+    const MAINT_LABELS = { edit: '编辑修订', archive: '归档', retire: '退役', restore: '恢复在役', rollback: '回退', 'schema-upgrade': '结构升级' }
+    const CARD_STATUS = { active: '在役', archived: '已归档', retired: '已退役' }
+    function uiRequestId() {
+      return (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10))
+    }
+    function toneOptions() { return ['', '笑', '认真', '生气', '无奈', '撒娇'] }
+
+    function CardDialog({ id, version, onClose, notify, bump }) {
       const res = useResource(id ? '/library/card?id=' + encodeURIComponent(id) : null, version)
+      const mt = useResource(id ? '/library/maintenance?cardId=' + encodeURIComponent(id) + '&limit=80' : null, version)
+      const [editing, setEditing] = useState(false)
+      const [draft, setDraft] = useState(null)
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const [confirmAction, setConfirmAction] = useState(null)
+      const [reason, setReason] = useState('')
+      const [supersededBy, setSupersededBy] = useState('')
+      const [allowOverwrite, setAllowOverwrite] = useState(false)
       const card = res.data && res.data.card
+      const live = ((mt.data && mt.data.cards) || []).find((c) => c.id === id) || null
       if (!card) {
         return h(Dialog, { title: res.error ? '这张卡暂时没取出来' : '正在取书…', onClose, wide: true },
           res.error ? h(ErrorBox, { message: res.error, onRetry: res.reload }) : h(Loading, { text: '正在翻开这张卡…' }))
@@ -1896,6 +1954,109 @@ window.__ModuleLoader__.load({
         ['何时适用', card.useWhen || null], ['何时不适用', card.notWhen || null], ['豁免', card.exemptFlag ? (card.exemptReason || '是') : null],
         ['取代', card.supersedes || null],
       ].filter((x) => x[1] !== null && x[1] !== undefined && x[1] !== '')
+      const logs = (mt.data && mt.data.logs) || []
+      const history = (mt.data && mt.data.history) || []
+      const isKnowledge = card.kind === 'knowledge'
+
+      function beginEdit() {
+        const d = {
+          title: card.title || '', body: card.body || '', weight: String(card.weight || 3), tone: card.tone || '',
+          clues: (card.clues || []).join('，'), topic: card.rawTopic || '', scene: card.scene || '',
+          section: card.section || '', tag: card.tag || '', source: card.source || '', useWhen: card.useWhen || '', notWhen: card.notWhen || '', note: '',
+        }
+        setDraft(d); setError(''); setEditing(true)
+      }
+      async function saveEdit(e) {
+        if (e && e.preventDefault) e.preventDefault()
+        if (!live || busy) return
+        setBusy('edit'); setError('')
+        try {
+          const payload = { cardId: id, expectedRevision: live.revision, requestId: uiRequestId(), reason: String(draft.note || '').trim() }
+          const keys = isKnowledge ? ['title', 'body', 'weight', 'tone', 'clues', 'section', 'tag', 'source', 'useWhen', 'notWhen'] : ['title', 'body', 'weight', 'tone', 'clues', 'topic', 'scene']
+          for (const k of keys) {
+            if (k === 'weight') payload.weight = Number(draft.weight)
+            else if (k === 'clues') payload.clues = String(draft.clues || '').split(/[,，\n]+/).map((s) => s.trim()).filter(Boolean)
+            else payload[k] = draft[k] === undefined || draft[k] === null ? '' : String(draft[k])
+          }
+          const r = await api('/library/card/edit', payload)
+          notify(r.message || '已保存。')
+          setEditing(false); setDraft(null); bump(); res.reload(); mt.reload()
+        } catch (err) { setError(String(err && err.message || err)) }
+        finally { setBusy('') }
+      }
+      function ask(type, log) {
+        setConfirmAction({ type, log: log || null }); setReason(''); setSupersededBy(''); setAllowOverwrite(false); setError('')
+      }
+      async function runConfirmed(e) {
+        if (e && e.preventDefault) e.preventDefault()
+        if (!confirmAction || busy) return
+        const type = confirmAction.type
+        if ((type === 'archive' || type === 'retire') && !reason.trim()) { setError('归档/退役要写一句原因，之后在维护账里才找得回来。'); return }
+        setBusy(type); setError('')
+        try {
+          let r
+          if (type === 'rollback') {
+            r = await api('/library/card/rollback', { logId: confirmAction.log.id, requestId: uiRequestId(), allowOverwrite: !!allowOverwrite, reason: reason.trim() || undefined })
+          } else {
+            const body = { cardId: id, requestId: uiRequestId(), reason: reason.trim() }
+            if (type === 'retire' && supersededBy.trim()) body.supersededBy = supersededBy.trim()
+            r = await api('/library/card/' + type, body)
+          }
+          notify(r.message || '已处理。')
+          setConfirmAction(null); bump(); onClose()
+        } catch (err) { setError(String(err && err.message || err)); mt.reload() }
+        finally { setBusy('') }
+      }
+
+      if (editing && draft) {
+        const upd = (k) => (ev) => setDraft({ ...draft, [k]: ev.target.value })
+        return h(Dialog, { title: '修订这张卡', subtitle: card.title + ' · 当前 rev ' + (live ? live.revision : '…'), onClose: () => { if (!busy) setEditing(false) }, wide: true, busy: !!busy },
+          h('form', { className: 'ymc-maint-form', onSubmit: saveEdit, 'aria-label': '修订旧卡' },
+            h('p', { className: 'ymc-maint-hint' }, '只改文字和元数据；正文、权重等改动前的版本会先留在改前快照里。不用为了改一个错字重写整张卡。'),
+            error ? h('div', { className: 'ymc-form-error', role: 'alert' }, error) : null,
+            h(Field, { label: '标题', required: true, wide: true }, h('input', { id: 'ymc-maint-title', value: draft.title, onChange: upd('title'), maxLength: 200 })),
+            h(Field, { label: '权重', required: true }, h('select', { id: 'ymc-maint-weight', value: draft.weight, onChange: upd('weight') }, [1, 2, 3, 4, 5].map((n) => h('option', { key: n, value: String(n) }, 'w' + n)))),
+            h(Field, { label: '语气', hint: '可以留空' }, h('select', { id: 'ymc-maint-tone', value: draft.tone, onChange: upd('tone') }, toneOptions().map((x) => h('option', { key: x, value: x }, x || '不标语气')))),
+            isKnowledge
+              ? h(Field, { label: '分区' }, h('input', { id: 'ymc-maint-section', value: draft.section, onChange: upd('section'), maxLength: 60 }))
+              : h(Field, { label: '主题', required: true }, h('input', { id: 'ymc-maint-topic', value: draft.topic, onChange: upd('topic'), maxLength: 60 })),
+            isKnowledge
+              ? h(Field, { label: '标签' }, h('input', { id: 'ymc-maint-tag', value: draft.tag, onChange: upd('tag'), maxLength: 80 }))
+              : h(Field, { label: '场景', wide: true }, h('input', { id: 'ymc-maint-scene', value: draft.scene, onChange: upd('scene'), maxLength: 800 })),
+            h(Field, { label: '正文', required: true, wide: true }, h('textarea', { id: 'ymc-maint-body', rows: 8, value: draft.body, onChange: upd('body'), maxLength: 30000 })),
+            isKnowledge ? h(Field, { label: '何时适用', required: true, wide: true }, h('textarea', { id: 'ymc-maint-usewhen', rows: 2, value: draft.useWhen, onChange: upd('useWhen'), maxLength: 2000 })) : null,
+            isKnowledge ? h(Field, { label: '何时不适用', wide: true }, h('textarea', { id: 'ymc-maint-notwhen', rows: 2, value: draft.notWhen, onChange: upd('notWhen'), maxLength: 2000 })) : null,
+            h(Field, { label: '线索词', hint: '用逗号分开', wide: true }, h('input', { id: 'ymc-maint-clues', value: draft.clues, onChange: upd('clues'), maxLength: 400 })),
+            isKnowledge ? h(Field, { label: '来源', wide: true }, h('textarea', { id: 'ymc-maint-source', rows: 2, value: draft.source, onChange: upd('source'), maxLength: 4000 })) : null,
+            h(Field, { label: '这次为什么改', hint: '可不填，留给以后的自己看', wide: true }, h('input', { id: 'ymc-maint-note', value: draft.note, onChange: upd('note'), maxLength: 500, placeholder: '例如：旧说法过时了 / 改错字 / 补充准确出处' })),
+            error ? h('div', { className: 'ymc-form-error', role: 'alert' }, error) : null,
+            h('div', { className: 'ymc-dialog-actions' },
+              h(Btn, { kind: 'secondary', onClick: () => { if (!busy) { setEditing(false); setError('') } }, disabled: !!busy }, '先不改'),
+              h(Btn, { kind: 'primary', type: 'submit', busy: busy === 'edit' }, '保存修订')))
+        )
+      }
+
+      if (confirmAction) {
+        const type = confirmAction.type
+        const isRollback = type === 'rollback'
+        const title = isRollback ? '回退到这条记录之前' : type === 'archive' ? '把这张卡归档' : '把这张卡退役'
+        const desc = isRollback
+          ? '将把卡片恢复到这条维护之前的版本；现在的样子也会先保存一份。'
+          : type === 'archive' ? '归档后会从图书馆、星图与召回中撤下，原文不删，之后可以恢复在役。' : '退役是从在役馆藏里正式退场。原文和退役前版本保留，但退役卡不能直接恢复，误操作需走维护账回退。'
+        return h(Dialog, { title, subtitle: card.title, onClose: () => { if (!busy) setConfirmAction(null) }, busy: !!busy },
+          h('form', { className: 'ymc-maint-form', onSubmit: runConfirmed },
+            h('p', { className: 'ymc-maint-hint' }, desc),
+            isRollback ? h('div', { className: 'ymc-maint-log' }, h('strong', null, (MAINT_LABELS[confirmAction.log.action] || confirmAction.log.action) + ' · ' + fmtDate(confirmAction.log.at)), h('span', null, confirmAction.log.id + (confirmAction.log.reason ? ' · ' + confirmAction.log.reason : ''))) : null,
+            h(Field, { label: '原因', required: !isRollback, wide: true }, h('textarea', { id: 'ymc-maint-reason', rows: 2, value: reason, onChange: (ev) => setReason(ev.target.value), maxLength: 500, placeholder: isRollback ? '可不填，默认记录为回退原因' : '例如：内容过时 / 已被新卡取代 / 当时记错了' })),
+            type === 'retire' ? h(Field, { label: '由哪张卡替代', hint: '可不填；只接受在役卡的 id', wide: true }, h('input', { id: 'ymc-maint-superseded', value: supersededBy, onChange: (ev) => setSupersededBy(ev.target.value), maxLength: 100 })) : null,
+            isRollback ? h('label', { className: 'ymc-maint-check' }, h('input', { type: 'checkbox', checked: allowOverwrite, onChange: (ev) => setAllowOverwrite(ev.target.checked) }), '若这张卡后来又改过，也明确覆盖，回到这条记录前（会先留档）') : null,
+            error ? h('div', { className: 'ymc-form-error', role: 'alert' }, error) : null,
+            h('div', { className: 'ymc-dialog-actions' },
+              h(Btn, { kind: 'secondary', onClick: () => { if (!busy) { setConfirmAction(null); setError('') } }, disabled: !!busy }, '再想想'),
+              h(Btn, { kind: 'primary', type: 'submit', busy: busy === type }, isRollback ? '确认回退' : type === 'archive' ? '确认归档' : '确认退役')))
+        )
+      }
+
       return h(Dialog, { title: card.title, subtitle: (card.kind === 'anchor' ? '锚点卡' : '知识条目') + ' · ' + card.id, onClose, wide: true },
         h('div', { className: 'ymc-detail-tags' }, h(Tag, { tone: card.kind === 'anchor' ? 'amber' : 'blue' }, card.kind === 'anchor' ? '长期锚点' : '知识条目'), h(Tag, null, '权重 w' + card.weight), card.tone ? h(Tag, null, card.tone) : null, card.exemptFlag ? h(Tag, { tone: 'green' }, '豁免 · ' + (card.exemptReason || '是')) : null),
         h('div', { className: 'ymc-paper' }, card.body),
@@ -1904,7 +2065,112 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ymc-detail-foot' },
           h('span', null, '被自动看到 ', h('b', null, card.shown || 0), ' 次'), h('span', null, '真被用上 ', h('b', null, card.used || 0), ' 次'),
           h('span', null, '综合分 ', h('b', null, fmtScore(card.score))), h('span', null, '最近被看到 ', fmtDate(card.lastShownAt))),
+        h('section', { className: 'ymc-maint-box', 'aria-label': '旧卡维护' },
+          h('div', { className: 'ymc-maint-head' }, h('h4', null, '旧卡维护'), live ? h(Tag, null, (CARD_STATUS[live.status] || live.status) + ' · rev ' + live.revision) : null),
+          card.exemptFlag
+            ? h('p', { className: 'ymc-maint-note' }, '这是助手自己的豁免记忆（' + (card.exemptReason || '豁免') + '）——对用户永远只读，不能修订、归档或退役。它只随插件的大版本做结构升级，正文与语义不动。')
+            : (!live && mt.loading) ? h('p', { className: 'ymc-maint-hint' }, '正在核对该卡的版本…')
+              : mt.error ? h('div', { className: 'ymc-form-error', role: 'alert' }, '维护账没取出来：' + mt.error + '。为免误改，操作先不放行。')
+                : !live ? h('p', { className: 'ymc-maint-hint' }, '没有找到这张卡的在役记录，暂时不能维护。')
+                  : h('div', { className: 'ymc-maint-actions' },
+                      h(Btn, { kind: 'secondary', small: true, onClick: beginEdit }, '修订'),
+                      h(Btn, { kind: 'secondary', small: true, onClick: () => ask('archive') }, '归档'),
+                      h(Btn, { kind: 'secondary', small: true, onClick: () => ask('retire') }, '退役')),
+          !card.exemptFlag ? h('p', { className: 'ymc-maint-hint' }, '修订、归档、退役前都会先留一份原文快照；归档可恢复，退役不可直接恢复，只能用下面的维护账回退。') : null,
+          (logs.length || history.length) ? h('details', { className: 'ymc-maint-history' },
+            h('summary', null, '这张卡的维护账（' + logs.length + ' 条）与改前快照（' + history.length + ' 份）'),
+            logs.length ? h('ul', { className: 'ymc-maint-loglist' }, logs.slice().reverse().map((l) => h('li', { key: l.id },
+              h('div', null, h('b', null, MAINT_LABELS[l.action] || l.action), ' · ' + fmtDate(l.at, true), l.changedFields && l.changedFields.length ? ' · 改了 ' + l.changedFields.join('、') : '', l.reason ? ' · ' + l.reason : ''),
+              h('small', null, l.id + ' · rev ' + (l.before && l.before.revision !== undefined ? l.before.revision : '?') + ' → ' + (l.after && l.after.revision !== undefined ? l.after.revision : '?')),
+              !card.exemptFlag && l.before && l.before.historyFile ? h(Btn, { small: true, kind: 'secondary', onClick: () => ask('rollback', l) }, '回退到此前') : null))) : h('p', { className: 'ymc-maint-hint' }, '还没有维护记录。'),
+            history.length ? h('details', { className: 'ymc-maint-snaps' }, h('summary', null, '改前快照 ' + history.length + ' 份（只读留档）'), h('ul', null, history.map((x) => h('li', { key: x.name }, h('code', null, x.name), ' · ' + (MAINT_LABELS[x.action] || x.action))))) : null) : null),
         h('div', { className: 'ymc-dialog-actions' }, h(Btn, { kind: 'secondary', onClick: onClose }, '合上书')))
+    }
+
+    function MaintenanceCenter({ version, notify, bump, onClose }) {
+      const res = useResource('/library/maintenance?limit=200', version)
+      const [busy, setBusy] = useState('')
+      const [error, setError] = useState('')
+      const [restoreId, setRestoreId] = useState(null)
+      const [reason, setReason] = useState('')
+      const [rollbackLog, setRollbackLog] = useState(null)
+      const [allowOverwrite, setAllowOverwrite] = useState(false)
+      if (!res.data) {
+        return h(Dialog, { title: res.error ? '维护账暂时没取出来' : '正在翻维护账…', onClose, wide: true },
+          res.error ? h(ErrorBox, { message: res.error, onRetry: res.reload }) : h(Loading, { text: '正在核对归档、退役与维护记录…' }))
+      }
+      const data = res.data
+      const cards = data.cards || []
+      const parked = cards.filter((c) => c.status !== 'active')
+      const logs = (data.logs || []).slice().reverse()
+      const cardById = new Map(cards.map((c) => [c.id, c]))
+      async function doRestore(c) {
+        if (busy) return
+        const why = reason.trim()
+        if (!why) { setError('恢复在役也要写一句原因。'); return }
+        setBusy('restore:' + c.id); setError('')
+        try {
+          const r = await api('/library/card/restore', { cardId: c.id, reason: why, requestId: uiRequestId() })
+          notify(r.message || '已恢复在役。'); setRestoreId(null); setReason(''); bump(); res.reload()
+        } catch (err) { setError(String(err && err.message || err)) }
+        finally { setBusy('') }
+      }
+      async function doRollback(l) {
+        if (busy) return
+        setBusy('rollback:' + l.id); setError('')
+        try {
+          const r = await api('/library/card/rollback', { logId: l.id, allowOverwrite: !!allowOverwrite, reason: reason.trim() || undefined, requestId: uiRequestId() })
+          notify(r.message || '已回退。'); setRollbackLog(null); setReason(''); setAllowOverwrite(false); bump(); res.reload()
+        } catch (err) { setError(String(err && err.message || err)) }
+        finally { setBusy('') }
+      }
+      function parkedRow(c) {
+        let action = null
+        if (c.exempt) action = h(Tag, { tone: 'green' }, '豁免只读')
+        else if (c.status === 'archived') {
+          if (restoreId === c.id) {
+            action = h('div', { className: 'ymc-maint-inline' },
+              h('input', { 'aria-label': '恢复在役的原因', value: reason, onChange: (ev) => setReason(ev.target.value), placeholder: '为什么恢复在役（必填）', maxLength: 500 }),
+              h(Btn, { kind: 'primary', small: true, busy: busy === 'restore:' + c.id, onClick: () => doRestore(c) }, '确认恢复'),
+              h(Btn, { kind: 'secondary', small: true, onClick: () => { setRestoreId(null); setReason(''); setError('') }, disabled: !!busy }, '取消'))
+          } else {
+            action = h(Btn, { kind: 'secondary', small: true, onClick: () => { setRestoreId(c.id); setReason(''); setError(''); setRollbackLog(null) } }, '恢复在役')
+          }
+        } else action = h('small', null, '不能直接恢复；误操作请在下方找到退役那条记录回退。')
+        return h('li', { key: c.id },
+          h('div', null, h('b', null, c.title), h('small', null, (CARD_STATUS[c.status] || c.status) + ' · ' + (c.topic || c.section || '未分类') + ' · rev ' + c.revision + (c.statusAt ? ' · ' + fmtDate(c.statusAt) : '') + (c.statusReason ? ' · 原因：' + c.statusReason : ''))),
+          action)
+      }
+      function logRow(l) {
+        const c = cardById.get(l.cardId)
+        const title = c ? c.title : l.cardId
+        const canRollback = !c || !c.exempt
+        let action = null
+        if (!l.before || !l.before.historyFile) action = h('small', null, '这条没有可用的改前快照')
+        else if (!canRollback) action = h(Tag, { tone: 'green' }, '豁免卡只读')
+        else if (rollbackLog && rollbackLog.id === l.id) {
+          action = h('div', { className: 'ymc-maint-inline' },
+            h('input', { 'aria-label': '回退原因', value: reason, onChange: (ev) => setReason(ev.target.value), placeholder: '回退原因（可不填）', maxLength: 500 }),
+            h('label', { className: 'ymc-maint-check' }, h('input', { type: 'checkbox', checked: allowOverwrite, onChange: (ev) => setAllowOverwrite(ev.target.checked) }), '若之后又被改过，也确认覆盖（会先留档）'),
+            h(Btn, { kind: 'primary', small: true, busy: busy === 'rollback:' + l.id, onClick: () => doRollback(l) }, '确认回退'),
+            h(Btn, { kind: 'secondary', small: true, onClick: () => { setRollbackLog(null); setReason(''); setAllowOverwrite(false); setError('') }, disabled: !!busy }, '取消'))
+        } else {
+          action = h(Btn, { kind: 'secondary', small: true, onClick: () => { setRollbackLog(l); setReason(''); setAllowOverwrite(false); setError(''); setRestoreId(null) } }, '回退到此前')
+        }
+        return h('li', { key: l.id },
+          h('div', null, h('b', null, MAINT_LABELS[l.action] || l.action), ' · ' + fmtDate(l.at, true) + ' · ' + (title || l.cardId), l.changedFields && l.changedFields.length ? ' · 改了 ' + l.changedFields.join('、') : '', l.reason ? ' · ' + l.reason : ''),
+          h('small', null, l.id + ' · ' + l.cardId + ' · rev ' + (l.before && l.before.revision !== undefined ? l.before.revision : '?') + ' → ' + (l.after && l.after.revision !== undefined ? l.after.revision : '?')),
+          action)
+      }
+      return h(Dialog, { title: '旧卡维护账', subtitle: '归档不是删除，退役不是抹掉；每一步都留档、可回退。', onClose, wide: true, busy: !!busy },
+        h('div', { className: 'ymc-maint-center' },
+          h('p', { className: 'ymc-maint-hint' }, '豁免卡（助手自己的核心记忆）对用户永远只读，不会出现在归档/退役夹里，也不能用这张账回退；它们只随插件结构升级。'),
+          error ? h('div', { className: 'ymc-form-error', role: 'alert' }, error) : null,
+          h('h4', { className: 'ymc-maint-sub' }, '归档夹与退役区（' + parked.length + ' 张）'),
+          parked.length === 0 ? h('p', { className: 'ymc-maint-hint' }, '没有归档或退役的卡，在役馆藏齐齐全全。') : h('ul', { className: 'ymc-maint-cards' }, parked.map(parkedRow)),
+          h('h4', { className: 'ymc-maint-sub' }, '最近维护记录（' + logs.length + ' 条）'),
+          logs.length === 0 ? h('p', { className: 'ymc-maint-hint' }, '还没有旧卡维护记录。') : h('ul', { className: 'ymc-maint-loglist' }, logs.map(logRow))),
+        h('div', { className: 'ymc-dialog-actions' }, h(Btn, { kind: 'secondary', onClick: onClose }, '关上维护账')))
     }
 
     function fmtScore(s) {
@@ -2627,6 +2893,31 @@ window.__ModuleLoader__.load({
     .ymc-restore-confirm input{box-sizing:border-box;width:180px;max-width:100%;border:1px solid var(--ymc-line);border-radius:9px;padding:8px 10px;background:var(--ymc-panel);color:var(--ymc-ink);font:inherit;font-size:13px;outline:none}
     .ymc-restore-confirm input:focus{border-color:var(--ymc-danger);box-shadow:0 0 0 2px color-mix(in srgb,var(--ymc-danger) 16%,transparent)}
     @media(max-width:620px){.ymc-backup-row{align-items:flex-start;flex-direction:column}.ymc-backup-actions{justify-content:flex-start}}
+    .ymc-form-error{margin:8px 0;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--ymc-danger) 9%,transparent);border:1px solid color-mix(in srgb,var(--ymc-danger) 28%,transparent);color:var(--ymc-danger);font-size:12px;line-height:1.65}
+    .ymc-maint-box{margin:16px 0 4px;padding:14px 15px;border:1px solid var(--ymc-line-soft);border-radius:13px;background:var(--ymc-panel2)}
+    .ymc-maint-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+    .ymc-maint-head h4{margin:0;font-size:13.5px}
+    .ymc-maint-note{margin:0 0 9px;padding:9px 11px;border-radius:9px;background:color-mix(in srgb,var(--ymc-ok) 9%,transparent);border:1px solid color-mix(in srgb,var(--ymc-ok) 24%,transparent);font-size:12px;line-height:1.75}
+    .ymc-maint-hint{font-size:12px;color:var(--ymc-dim);line-height:1.7;margin:6px 0}
+    .ymc-maint-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+    .ymc-maint-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+    .ymc-maint-center{display:flex;flex-direction:column;gap:8px}
+    .ymc-maint-sub{margin:10px 0 2px;font-size:12.5px}
+    .ymc-maint-cards,.ymc-maint-loglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+    .ymc-maint-cards li{padding:9px 11px;border:1px solid var(--ymc-line-soft);border-radius:10px;background:var(--ymc-panel)}
+    .ymc-maint-cards b{display:block;font-size:12.5px;line-height:1.65;overflow-wrap:anywhere}
+    .ymc-maint-cards small,.ymc-maint-loglist small{display:block;margin-top:2px;color:var(--ymc-dim);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+    .ymc-maint-history{margin-top:12px}
+    .ymc-maint-history summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--ymc-accent-ink)}
+    .ymc-maint-history ul{margin-top:8px}
+    .ymc-maint-history li,.ymc-maint-loglist li{padding:8px 10px;border:1px solid var(--ymc-line-soft);border-radius:9px;background:var(--ymc-panel);font-size:11.5px;line-height:1.65}
+    .ymc-maint-log b{font-size:12.5px;line-height:1.65;overflow-wrap:anywhere}
+    .ymc-maint-inline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+    .ymc-maint-inline input:not([type=checkbox]){flex:1 1 180px;min-width:0;width:auto;background:var(--ymc-panel2);border:1px solid var(--ymc-line);border-radius:8px;padding:6px 9px;font:inherit;font-size:12px;color:var(--ymc-ink);outline:none}
+    .ymc-maint-inline input:not([type=checkbox]):focus{border-color:var(--ymc-accent)}
+    .ymc-maint-check{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ymc-ink)}
+    .ymc-maint-box .ymc-btn:disabled{opacity:.55;cursor:not-allowed}
+    .ymc-maint-snaps{margin-top:12px;padding-top:10px;border-top:1px dashed var(--ymc-line-soft)}
     `
 
     function App() {
@@ -2668,7 +2959,7 @@ window.__ModuleLoader__.load({
             return h('button', { key, id: 'ymc-tab-' + key, type: 'button', role: 'tab', 'aria-selected': tab === key, 'aria-controls': 'ymc-panel-' + key, tabIndex: tab === key ? 0 : -1, className: 'ymc-tab' + (tab === key ? ' on' : ''), onClick: () => setTab(key), onKeyDown }, h('span', { className: 'ymc-tab-glyph', 'aria-hidden': true }, glyph), label, b ? h('span', { className: 'ymc-tab-badge' }, b) : null)
           })),
           h('main', { className: 'ymc-panels' }, TABS.map(([key]) => h('div', { key, id: 'ymc-panel-' + key, role: 'tabpanel', 'aria-labelledby': 'ymc-tab-' + key, hidden: tab !== key },
-            key === 'library' ? h(Library, { version }) : null,
+            key === 'library' ? h(Library, { version, notify, bump }) : null,
             key === 'inbox' ? h(Inbox, { version, notify, bump }) : null,
             key === 'recall' ? h(RecallBench, { notify }) : null,
             key === 'pending' ? h(PendingLedger, { version, notify, bump }) : null,
@@ -2696,7 +2987,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots'],
-      __test: { GUIDE_KEY, GUIDE_EVENT, GUIDE_PAGES, starWheelView, starFocusView, buildStarLayout, starHoverHalo, starFlowPlan, starFlowAt, starDriftAt, starDriftMotes: STAR_DRIFT_MOTES, starCoreAlpha, starMistProfile, starMistLayers, buildTimeline, timelineGeometry, timelineMood },
+      __test: { GUIDE_KEY, GUIDE_EVENT, GUIDE_PAGES, starWheelView, starFocusView, STAR_CORE_GAP, spreadStarCores, buildStarLayout, starHoverHalo, starFlowPlan, starFlowAt, starDriftAt, starDriftMotes: STAR_DRIFT_MOTES, starCoreAlpha, starMistProfile, starMistLayers, buildTimeline, timelineGeometry, timelineMood },
       apply(ctx) {
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: '记忆核心' }, GlyphBook))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, BoundaryApp))
