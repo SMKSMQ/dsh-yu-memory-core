@@ -1,6 +1,6 @@
 {
   "name": "dsh-yu-memory-core",
-  "version": "0.25.0",
+  "version": "0.25.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -36,8 +36,5 @@
   },
   "scripts": {
     "test": "node test/step1.test.mjs && node test/step2.test.mjs && node test/step3.test.mjs && node test/step4.test.mjs && node test/step5.test.mjs && node test/step6.test.mjs && node test/step7.test.mjs && node test/step8.test.mjs && node test/step9.test.mjs && node test/step10.test.mjs && node test/step11.heart.test.mjs && node test/step12.recovery.test.mjs && node test/step13.worklesson.test.mjs && node test/step14.heart-daemon.test.mjs && node test/step15.cardmaintenance.test.mjs"
-  },
-  "engines": {
-    "dsh": "^0.3.0-rc.2"
   }
 }

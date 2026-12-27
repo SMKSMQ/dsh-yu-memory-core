@@ -440,10 +440,10 @@ await ok('15.9 前端接线：图书馆旧卡维护账入口、卡片修订/归�
 
 await ok('15.10 版本与说明：v0.25 已纳入测试脚本，规约写清新的只读红线', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.25.0')
+  assert.equal(pkg.version, '0.25.1')
   assert.ok(pkg.scripts.test.includes('step15.cardmaintenance.test.mjs'))
   const readme = fs.readFileSync(path.resolve(import.meta.dirname, '../README.md'), 'utf8')
-  assert.match(readme, /当前版本 \*\*0\.25\.0\*\*/)
+  assert.match(readme, /当前版本 \*\*0\.25\.1\*\*/)
   assert.match(readme, /v0\.25\.0 旧卡维护/)
   assert.match(readme, /豁免卡对用户永远只读/)
   const guide = fs.readFileSync(path.resolve(import.meta.dirname, '../docs/给AI的记忆核心使用规约.md'), 'utf8')
