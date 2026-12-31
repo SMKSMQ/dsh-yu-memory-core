@@ -28,14 +28,14 @@ function throws(fn, part) {
 }
 
 ok('线索归一化', () => {
-  assert.deepEqual(normalizeClues('称呼，名字、设计'), ['称呼', '名字', '设计'])
+  assert.deepEqual(normalizeClues('称呼，名字、鱼'), ['称呼', '名字', '鱼'])
   assert.deepEqual(normalizeClues([' a ', 'b', 'c', 'd', 'e']), ['a', 'b', 'c', 'd'])
   assert.deepEqual(normalizeClues(undefined), [])
 })
 
 ok('候选卡：写入当天 JSONL、校验、列表筛选', () => withRoot((root) => {
   const r1 = addCandidate(root, {
-    eventId: 'evt-1', title: '今天聊到的要紧事', body: '阿明说他下周可能出差', source: 'chat',
+    eventId: 'evt-1', title: '今天聊到的要紧事', body: '晟说他下周可能出差', source: 'chat',
     scene: '晚上聊天', topic: '用户', clues: '出差，约定', weightHint: 3, tone: '认真',
     createdAt: '2026-12-15T20:30:00+08:00',
   })
@@ -134,7 +134,7 @@ await okAsync('插件入口注册 6 个工具并可通过 mock ctx 执行写入'
     for (const need of ['memory_candidate', 'memory_candidates', 'memory_collect', 'memory_collect_list', 'memory_journal', 'memory_status']) {
       assert.equal(names.includes(need), true, `缺少工具 ${need}`)
     }
-    // v0.23：把真实的日常记账习惯写进工具说明，随插件带到别的 AI 面前。
+    // v0.23：把助手真实的日常记账习惯写进工具说明，随插件带到别的 AI 面前。
     const journalDesc = tools.get('memory_journal').description
     assert.match(journalDesc, /照日常习惯用/)
     assert.match(journalDesc, /用户近况、心情/)

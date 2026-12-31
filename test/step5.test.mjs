@@ -35,7 +35,7 @@ ok('5.1 记挂念：必填校验 + 追加 open 快照', () => withRoot((root) =>
   throws(() => addPending(root, { sourceEventId: 'ev-1' }), 'title 必填')
   throws(() => addPending(root, { title: '问问明天吃啥' }), 'sourceEventId 必填')
   const r = addPending(root, {
-    title: '明天提醒阿明看更新日志',
+    title: '明天提醒晟看更新日志',
     body: '他说 1214 有构建能力增强，想细看',
     sourceEventId: 'chat:msg-001',
     clues: '更新日志, 1214, 构建',
@@ -48,9 +48,9 @@ ok('5.1 记挂念：必填校验 + 追加 open 快照', () => withRoot((root) =>
   assert.equal(r.file, PATHS.pending)
   const rows = readJsonl(root, PATHS.pending)
   assert.equal(rows.length, 1)
-  assert.equal(rows[0].title, '明天提醒阿明看更新日志')
+  assert.equal(rows[0].title, '明天提醒晟看更新日志')
   const got = findPending(root, r.id)
-  assert.equal(got.title, '明天提醒阿明看更新日志')
+  assert.equal(got.title, '明天提醒晟看更新日志')
   assert.equal(findPending(root, 'nope'), null)
 }))
 
@@ -74,7 +74,7 @@ function assertsThrowsStatus(root) {
 
 ok('5.3 结果回写：closed + 结果 + 默认沉淀候选，旧 open 快照仍保留（只增）', () => withRoot((root) => {
   const r = addPending(root, {
-    title: '问问阿明昨晚扫雷想不想接着玩',
+    title: '问问晟昨晚扫雷想不想接着玩',
     body: '玩到一半他让先停',
     sourceEventId: 'chat:msg-100',
     clues: '扫雷, 游戏',
@@ -96,7 +96,7 @@ ok('5.3 结果回写：closed + 结果 + 默认沉淀候选，旧 open 快照仍
   assert.equal(res.candidate.source, 'pending')
   assert.equal(res.candidate.eventId, 'chat:msg-100')
   assert.equal(res.candidate.scene, '挂念账回写')
-  assert.equal(res.candidate.title, '挂念了结：问问阿明昨晚扫雷想不想接着玩')
+  assert.equal(res.candidate.title, '挂念了结：问问晟昨晚扫雷想不想接着玩')
   assert.match(res.candidate.body, /原挂念：玩到一半他让先停/)
   assert.match(res.candidate.body, /结果：他说先不玩了，改天再开/)
   assert.equal(res.candidate.weight, undefined)
@@ -123,7 +123,7 @@ ok('5.3 回写校验：空的 result、不存在的 id、已 closed 的再关都
 ok('5.2 醒来/收工先翻：召回一并带回 open 挂念（命中线索排前）', () => withRoot((root) => {
   const a = addPending(root, { title: '周末去复查牙齿', sourceEventId: 'ev-a' }, { now: T1 })
   const b = addPending(root, {
-    title: '问问阿明更新日志里的构建能力',
+    title: '问问晟更新日志里的构建能力',
     sourceEventId: 'ev-b',
     clues: ['更新日志', '构建'],
   }, { now: T2 })

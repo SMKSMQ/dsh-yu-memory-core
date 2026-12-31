@@ -309,7 +309,7 @@ await okAsync('8.5 插件接线：自动钩子（pre-step 注入 / context 动�
     }
     const mod = await import('../index.js')
     mod.apply(ctx, { root, autoOrganize: true, autoRecall: true })
-    assert.equal(tools.size, 23)
+  assert.equal(tools.size, 30)
     assert.equal(sections.length, 1)
     assert.match(sections[0].text, /自动召回/)
     assert.equal(contexts.length, 1)

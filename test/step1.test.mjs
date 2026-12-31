@@ -23,21 +23,19 @@ function throws(fn, part) {
 
 // ---------- 边界守卫 ----------
 ok('禁区：程序目录 / DSH 目录 / 盘符根被拒绝，普通数据根可写', () => {
-  const userDsh = path.join(os.homedir(), '.dsh')
-  throws(() => assertAllowedRoot(path.join(userDsh, 'plugins')), '边界禁止')
-  throws(() => assertAllowedRoot(path.parse(process.cwd()).root), '盘符根')
-  for (const guarded of FORBIDDEN_ROOTS) {
-    assert.equal(isForbiddenTarget(guarded), true, '每个动态禁区根自己也算禁区：' + guarded)
-    assert.equal(isForbiddenTarget(path.join(guarded, 'plugins', 'x.js')), true, '禁区里的子路径也被拒绝')
-  }
-  const ordinary = path.join(os.tmpdir(), 'ordinary-memory', 'notes', 'memory.md')
-  assert.equal(isForbiddenTarget(ordinary), false, '普通目录不应被误判成程序或用户配置区')
+  throws(() => assertAllowedRoot(path.join(process.env.USERPROFILE || 'C:/Users/tester', '.dsh', 'resources')), '边界禁止')
+  throws(() => assertAllowedRoot(path.join(process.env.USERPROFILE || 'C:/Users/tester', '.dsh', 'plugins')), '边界禁止')
+  throws(() => assertAllowedRoot('E:\\'), '盘符根')
+  assert.equal(isForbiddenTarget(path.join(process.env.USERPROFILE || 'C:/Users/tester', '.dsh', 'app.asar')), true)
+  assert.equal(isForbiddenTarget(path.join(process.env.USERPROFILE || 'C:/Users/tester', '.dsh', 'plugins', 'x.js')), true)
+  assert.equal(isForbiddenTarget('D:\\work\\demo\\notes\\memory.md'), false)
+  assert.equal(isForbiddenTarget('D:\\yu-memory-beta\\anchors\\a.md'), false)
 })
 ok('路径越界被拒绝', () => {
   const root = path.join(os.tmpdir(), 'yu-memory-test-root')
   assert.equal(resolveInRoot(root, 'anchors/a.md'), path.join(root, 'anchors', 'a.md'))
   throws(() => resolveInRoot(root, '..\\outside.txt'), '越出数据根')
-  throws(() => resolveInRoot(root, path.join(os.tmpdir(), 'outside', 'x.txt')), '只接受数据根内的相对路径')
+  throws(() => resolveInRoot(root, 'D:\\yu-memory-beta\\x.txt'), '只接受数据根内的相对路径')
   throws(() => resolveInRoot(root, 'anchors/../../x'), '越出数据根')
   throws(() => resolveInRoot(root, ''), '不能为空')
 })

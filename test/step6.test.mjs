@@ -49,8 +49,8 @@ const NOW = new Date('2026-12-16T10:00:00+08:00')
 function seed(root) {
   addAnchor(root, { id: 'a-chat', title: '下班回来先打招呼', weight: 4, tone: '笑', topic: '聊天', scene: '下班', createdAt: T0.toISOString(), clues: ['下班', '打招呼', '插件'], body: '晚上好' })
   addAnchor(root, { id: 'b-promise', title: '明晚按总结开始落地', weight: 2, tone: '认真', topic: '承诺', scene: '睡前', createdAt: T0.toISOString(), exempt: 'promise', clues: ['承诺', '落地'], body: '守约' })
-  addKnowledge(root, { id: 'c-five', title: '不要给角色添加额外设定', weight: 5, topic: '规则', section: '规则/边界', tag: '雷点', source: '聊天', useWhen: '涉及设定边界时', notWhen: '不涉及', createdAt: T0.toISOString(), clues: ['边界', '雷点'] })
-  addAnchor(root, { id: 'd-identity', title: '角色的名字叫晚星', weight: 2, tone: '认真', topic: '身份-名字由来', scene: '初识', createdAt: T0.toISOString(), clues: ['名字', '晚星'], body: '名字由来' })
+  addKnowledge(root, { id: 'c-five', title: '不许给鱼喂奇怪的设定', weight: 5, topic: '规则', section: '规则/边界', tag: '雷点', source: '聊天', useWhen: '涉及设定边界时', notWhen: '不涉及', createdAt: T0.toISOString(), clues: ['边界', '雷点'] })
+  addAnchor(root, { id: 'd-identity', title: '旧名字叫小助手', weight: 2, tone: '认真', topic: '身份-名字由来', scene: '初识', createdAt: T0.toISOString(), clues: ['名字', '小助手'], body: '名字由来' })
   addAnchor(root, { id: 'e-old', title: '很久没用的闲聊', weight: 1, tone: '笑', topic: '闲聊', scene: '闲聊', createdAt: T0.toISOString(), clues: ['闲聊'], body: '沉底' })
   addAnchor(root, { id: 'f-work', title: '插件步骤图要对照打勾', weight: 3, tone: '认真', topic: '工作', scene: '做插件', createdAt: T0.toISOString(), clues: ['插件', '步骤图', '记忆'], body: '一步步来' })
   // 用到账：a-chat 用上一次（同对话重复不算），f-work 用上三次（different conversations）

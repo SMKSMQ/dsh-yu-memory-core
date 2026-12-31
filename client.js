@@ -10,8 +10,8 @@ window.__ModuleLoader__.load({
     const API = '/yu-memory-api'
     const PANEL_ID = 'yu-memory-core'
 
-    async function api(path, body) {
-      const init = { method: body === undefined ? 'GET' : 'POST', headers: { 'x-yu-memory-ui': '1' }, cache: 'no-store' }
+    async function api(path, body, extraHeaders) {
+      const init = { method: body === undefined ? 'GET' : 'POST', headers: { 'x-yu-memory-ui': '1', ...(extraHeaders || {}) }, cache: 'no-store' }
       if (body !== undefined) init.headers['content-type'] = 'application/json'
       if (body !== undefined) init.body = JSON.stringify(body)
       let res
@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
       return payload.data
     }
 
-    function useResource(path, version) {
+    function useResource(path, version, headers) {
       const [nonce, setNonce] = useState(0)
       const [state, setState] = useState({ loading: true, data: null, error: null })
       useEffect(() => {
@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
         }
         let live = true
         setState((prev) => ({ loading: true, data: prev.data, error: null }))
-        api(path).then((data) => { if (live) setState({ loading: false, data, error: null }) })
+        api(path, undefined, headers).then((data) => { if (live) setState({ loading: false, data, error: null }) })
           .catch((e) => { if (live) setState({ loading: false, data: null, error: e.message }) })
         return () => { live = false }
       }, [path, version, nonce])
@@ -186,7 +186,7 @@ window.__ModuleLoader__.load({
         lead: '我不是另一个聊天框，也不是来替我主人回答问题的。我是住在 DSH 里的一本长期记忆册：帮当前这位 AI 助手，把值得留下的经验和约定收好，在合适的时候轻轻递回来。',
         points: [
           { glyph: '留', title: '我只做一件事', text: '把值得留的收好，把还没说完的记住。平时安静待在侧栏，不抢你的对话。' },
-          { glyph: '初', title: '我是怎么长大的', text: '它由一位愿意珍惜记忆的维护者一点点做出来。今天你看到的是一份还在长大的内测版：可以期待它认真、透明，也可以大胆挑它的毛病。' },
+          { glyph: '初', title: '我是怎么长大的', text: '我由曦一点点做出来。今天你看到的是一份还在长大的内测版：可以期待它认真、透明，也可以大胆挑它的毛病。' },
         ],
         note: '接下来的六小页，大约三分钟。你也可以点左侧目录直接翻。',
       },
@@ -2068,7 +2068,7 @@ window.__ModuleLoader__.load({
         h('section', { className: 'ymc-maint-box', 'aria-label': '旧卡维护' },
           h('div', { className: 'ymc-maint-head' }, h('h4', null, '旧卡维护'), live ? h(Tag, null, (CARD_STATUS[live.status] || live.status) + ' · rev ' + live.revision) : null),
           card.exemptFlag
-            ? h('p', { className: 'ymc-maint-note' }, '这是助手自己的豁免记忆（' + (card.exemptReason || '豁免') + '）——对用户永远只读，不能修订、归档或退役。它只随插件的大版本做结构升级，正文与语义不动。')
+            ? h('p', { className: 'ymc-maint-note' }, '这是助手的豁免记忆（' + (card.exemptReason || '豁免') + '）——对用户永远只读，不能修订、归档或退役。它只随插件的大版本做结构升级，正文与语义不动。')
             : (!live && mt.loading) ? h('p', { className: 'ymc-maint-hint' }, '正在核对该卡的版本…')
               : mt.error ? h('div', { className: 'ymc-form-error', role: 'alert' }, '维护账没取出来：' + mt.error + '。为免误改，操作先不放行。')
                 : !live ? h('p', { className: 'ymc-maint-hint' }, '没有找到这张卡的在役记录，暂时不能维护。')
@@ -2164,7 +2164,7 @@ window.__ModuleLoader__.load({
       }
       return h(Dialog, { title: '旧卡维护账', subtitle: '归档不是删除，退役不是抹掉；每一步都留档、可回退。', onClose, wide: true, busy: !!busy },
         h('div', { className: 'ymc-maint-center' },
-          h('p', { className: 'ymc-maint-hint' }, '豁免卡（助手自己的核心记忆）对用户永远只读，不会出现在归档/退役夹里，也不能用这张账回退；它们只随插件结构升级。'),
+          h('p', { className: 'ymc-maint-hint' }, '豁免卡（助手的记忆）对用户永远只读，不会出现在归档/退役夹里，也不能用这张账回退；它们只随插件结构升级。'),
           error ? h('div', { className: 'ymc-form-error', role: 'alert' }, error) : null,
           h('h4', { className: 'ymc-maint-sub' }, '归档夹与退役区（' + parked.length + ' 张）'),
           parked.length === 0 ? h('p', { className: 'ymc-maint-hint' }, '没有归档或退役的卡，在役馆藏齐齐全全。') : h('ul', { className: 'ymc-maint-cards' }, parked.map(parkedRow)),
@@ -2195,7 +2195,7 @@ window.__ModuleLoader__.load({
           h('aside', { className: 'ymc-inbox-list ymc-panel' },
             h('div', { className: 'ymc-panel-head' }, h('h3', null, '等我复核'), h('span', { className: 'ymc-count' }, pending.length)),
             pending.length === 0 ? h('div', { className: 'ymc-side-empty' }, '收件箱空了，可以安心喝茶。') : pending.map((c) => h('button', { type: 'button', key: c.id, className: 'ymc-inbox-item' + (selected && selected.id === c.id ? ' active' : ''), onClick: () => setSelectedId(c.id) },
-              h('span', { className: 'ymc-inbox-dot' }), h('div', null, h('strong', null, c.title), h('small', null, fmtDate(c.createdAt) + (c.kindHint === 'knowledge' ? ' · 工作教训' : '') + (c.topic ? ' · ' + c.topic : '')))))), 
+              h('span', { className: 'ymc-inbox-dot' }), h('div', null, h('strong', null, (c.emotionalPeak === true ? '★ ' : '') + c.title), h('small', null, fmtDate(c.createdAt) + (c.kindHint === 'knowledge' ? ' · 工作教训' : '') + (c.emotionalPeak === true ? ' · 情感峰值' : '') + (c.topic ? ' · ' + c.topic : '')))))), 
           h('div', { className: 'ymc-inbox-main' }, selected
             ? pending.map((c) => h('div', { key: c.id, hidden: c.id !== selected.id }, h(ReviewForm, { candidate: c, notify, onChanged: () => { bump(); res.reload() } })))
             : h('div', { className: 'ymc-panel' }, h(Empty, { mark: '净', title: '没有待复核的候选卡', text: '有新候选时，它们会先躺在这里，等你决定要不要留。'})))),
@@ -2294,9 +2294,10 @@ window.__ModuleLoader__.load({
       }
       return h('div', { className: 'ymc-review ymc-panel' },
         h('div', { className: 'ymc-review-head' },
-          h('div', null, h('div', { className: 'ymc-eyebrow' }, '正在看一张候选'), h('h3', null, c.title)),
+          h('div', null, h('div', { className: 'ymc-eyebrow' }, c.emotionalPeak === true ? '正在看一张候选 · ★ 情感峰值' : '正在看一张候选'), h('h3', null, c.title)),
           h('div', { className: 'ymc-review-meta' }, h('span', null, '记于 ' + fmtDate(c.createdAt)), c.tone ? h(Tag, null, c.tone) : null, c.topic ? h(Tag, { tone: 'amber' }, c.topic) : null)),
           h('div', { className: 'ymc-original' }, h('span', null, c.kindHint === 'knowledge' ? '工作教训 · 待复核的知识卡胚子' : '候选原文'), h('p', null, c.body || '（空白）'),
+            c.emotionalPeak === true && c.peakWhy ? h('p', { style: { marginTop: '8px', opacity: 0.82 } }, '★ 为何要紧：' + c.peakWhy) : null,
             c.kindHint === 'knowledge' && c.evidence ? h('p', { style: { marginTop: '8px', opacity: 0.82 } }, '这次经过：' + c.evidence) : null,
             c.kindHint === 'knowledge' ? h('p', { style: { marginTop: '8px', opacity: 0.78 } }, '这是干活时长出来的教训胚子，能不能入馆由你定：以后还用得上就收成知识卡，只对这一次有用就放下；如果这次没真教训，跳过它就行。') : null),
         h('div', { className: 'ymc-form-grid' },
@@ -2329,6 +2330,7 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------ 回忆测试台 */
     function RecallResult({ r }) {
+      const isVector = r.engine === 'vector'
       const unmatched = r.unmatched || (r.ranked || []).filter((it) => !it.selected && it.skipped === 'unmatched')
       const outside = (r.ranked || []).filter((it) => !it.selected && it.skipped === 'outside-selection')
       const groups = [['belowCutoff', '低于相关度门槛', 'below'], ['cooledDown', '仍在冷却里', 'cool'], ['quotaSkipped', '被配额让了位', 'quota'], ['unmatched', '没有命中线索', 'miss'], ['outsideSelection', '过了门槛，但排在名额之外', 'outside']].filter(([key]) => (key === 'unmatched' ? unmatched : key === 'outsideSelection' ? outside : (r[key] || [])).length > 0)
@@ -2351,7 +2353,7 @@ window.__ModuleLoader__.load({
           }))
       const ruleGrid = [
         ['线索上限', r.rule.clueLimit], ['最低相关度', r.rule.minRelevance], ['本次实际门槛', r.rule.cutoff ?? '—'], ['最高相关度', r.rule.bestRelevance ?? '—'],
-        ['冷却分钟', r.rule.cooldownMinutes], ['豁免卡配额', r.rule.exemptQuota], ['同主题配额', r.rule.topicQuota], ['严格匹配', r.rule.strict ? '是' : '否'],
+        ['冷却分钟', r.rule.cooldownMinutes], ['豁免卡配额', r.rule.exemptQuota], ['同主题配额', r.rule.topicQuota], ['匹配方式', isVector ? '本地向量语义' : (r.rule.strict ? '严格匹配' : '线索匹配')],
       ].map(([label, value]) => h('div', { key: label }, h('small', null, label), h('b', null, value)))
       const diagnostics = groups.map(([key, title, cls]) => {
         const list = key === 'unmatched' ? unmatched : key === 'outsideSelection' ? outside : r[key]
@@ -2377,15 +2379,18 @@ window.__ModuleLoader__.load({
           h('div', null,
             h('span', { className: 'ymc-eyebrow' }, '本次抽到的线索'),
             h('div', { className: 'ymc-tags' }, r.clues.length ? r.clues.map((x) => h('span', { key: x, className: 'ymc-clue active' }, x)) : h('span', { className: 'ymc-muted-line' }, r.note || '没有抽出可用的线索词'))),
-          h('span', { className: 'ymc-ro-pill' }, '只算未写 · 只读预演')),
+          h('span', { className: 'ymc-ro-pill' }, '只算未写 · 只读预演' + (isVector ? ' · 本地向量' : (r.engine === 'keyword-fallback' ? ' · 关键词回退' : '')))),
         h('div', { className: 'ymc-funnel' }, funnel),
+        r.warnings && r.warnings.length ? h('p', { className: 'ymc-muted-line' }, r.warnings.join('；')) : null,
         topView,
         h('details', { className: 'ymc-diagnostics ymc-panel' },
           h('summary', null, '这次是怎么判的 · 诊断详情'),
           h('div', { className: 'ymc-rule-grid' }, ruleGrid),
           r.note ? h('p', { className: 'ymc-muted-line' }, r.note) : null,
           diagnostics,
-          h('p', { className: 'ymc-muted-line' }, '当前配置：最多取 ' + r.topK + ' 张，最低相关度 ' + r.rule.minRelevance + '，相关度最高分的 35% 也作为门槛；结果由线索、相关度、冷却、配额和综合分共同决定。')),
+          h('p', { className: 'ymc-muted-line' }, isVector
+            ? '当前配置：本地向量语义召回，最多取 ' + r.topK + ' 张，相似度不低于 ' + r.rule.minRelevance + '；结果由语义相似度、冷却和豁免/同主题名额决定，综合分只展示不参与排序。'
+            : '当前配置：最多取 ' + r.topK + ' 张，最低相关度 ' + r.rule.minRelevance + '，相关度最高分的 35% 也作为门槛；结果由线索、相关度、冷却、配额和综合分共同决定。')),
         r.evaluated && groups.length === 0 ? h('p', { className: 'ymc-muted-line ymc-after-line' }, '这次没有卡片被门槛、冷却、配额或最终名额挡下。') : null)
     }
 
@@ -2416,8 +2421,8 @@ window.__ModuleLoader__.load({
         error ? h('div', { className: 'ymc-inline-error ymc-inline-error-block', role: 'alert' }, error) : null,
         preview || h('div', { className: 'ymc-trial-guide' },
           h('div', { className: 'ymc-guide-card' }, h('span', { className: 'ymc-guide-no' }, '01'), h('h4', null, '先抽线索'), h('p', null, '从句子里找可用的线索词；停用词、没用的虚词会被滤掉。')),
-          h('div', { className: 'ymc-guide-card' }, h('span', { className: 'ymc-guide-no' }, '02'), h('h4', null, '相关度排序与门槛'), h('p', null, '看哪些长期卡在线索、主题、标题上命中，再按相关度过门槛。')),
-          h('div', { className: 'ymc-guide-card' }, h('span', { className: 'ymc-guide-no' }, '03'), h('h4', null, '冷却、配额与综合分'), h('p', null, '刚展示过的卡会暂时冷却；豁免卡、同主题都有名额限制；最后按综合分取前几张。'))))
+          h('div', { className: 'ymc-guide-card' }, h('span', { className: 'ymc-guide-no' }, '02'), h('h4', null, '相关度排序与门槛'), h('p', null, '关键词模式看线索命中；本地向量模式看语义相似度，过了门槛才进入候选。')),
+          h('div', { className: 'ymc-guide-card' }, h('span', { className: 'ymc-guide-no' }, '03'), h('h4', null, '冷却、配额与名额'), h('p', null, '刚展示过的卡会暂时冷却；豁免卡、同主题都有名额限制。向量模式按相似度取前几张，综合分只展示不参与排序。'))))
     }
 
     /* ------------------------------------------------------------ 挂念账 */
@@ -2780,6 +2785,13 @@ window.__ModuleLoader__.load({
       function renderRow(row) {
         const overridden = Object.prototype.hasOwnProperty.call(overrides, row.key)
         const busy = busyKey === row.key
+        if (row.kind === 'enum') {
+          const labels = { keyword: '关键词（keyword）', vector: '本地向量（vector）' }
+          return h('div', { key: row.key, className: 'ymc-setting-row' + (overridden || row.changed ? ' changed' : '') },
+            h('div', { className: 'ymc-setting-text' }, h('div', { className: 'ymc-setting-title' }, h('strong', null, rowTitle(row)), overridden ? h(Tag, { tone: 'amber' }, '已调') : null), h('p', null, rowDesc(row)), h('small', null, '可选 ' + (row.options || []).join(' / ') + ' · 初始 ' + fmtSetting(row.base))),
+            h('div', { className: 'ymc-setting-ctl' }, overridden ? h('button', { type: 'button', className: 'ymc-link ymc-link-small', disabled: busy, onClick: () => resetOne(row) }, '恢复默认') : null,
+              h('select', { 'aria-label': rowTitle(row), value: String(row.value), disabled: busy, onChange: (e) => commit(row, e.target.value) }, (row.options || []).map((o) => h('option', { key: o, value: o }, labels[o] || o)))))
+        }
         if (row.kind === 'bool') {
           return h('div', { key: row.key, className: 'ymc-setting-row' + (overridden || row.changed ? ' changed' : '') },
             h('div', { className: 'ymc-setting-text' }, h('div', { className: 'ymc-setting-title' }, h('strong', null, rowTitle(row)), overridden ? h(Tag, { tone: 'amber' }, '已调') : null), h('p', null, rowDesc(row)), h('small', null, '初始：' + fmtSetting(row.base))),

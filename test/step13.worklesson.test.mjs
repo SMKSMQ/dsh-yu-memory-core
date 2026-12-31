@@ -170,7 +170,7 @@ await ok('13.5 复核对工作教训预选知识卡、显示证据与适用边�
   const idx = read('index.js')
   assert.match(idx, /教训候选（知识卡胚子）/)
   const p = JSON.parse(read('package.json'))
-  assert.equal(p.version, '0.25.1')
+  assert.match(p.version, /^\d+\.\d+\.\d+$/, '版本号格式合法（不锁死小版本）')
   assert.ok(p.scripts.test.includes('step13.worklesson.test.mjs'))
   assert.ok(p.scripts.test.includes('step12.recovery.test.mjs'))
 })

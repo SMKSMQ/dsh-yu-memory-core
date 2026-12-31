@@ -108,8 +108,8 @@ ok('10.1 图书馆只读：列表只发摘要、点开才取全文；用量分�
   })
 })
 
-ok('10.2 回忆测试台只算不写：预览出线索、排名与配额/冷却诊断，不改 shown、冷却、权重、自动化状态', () => {
-  withRoot((root) => {
+await okAsync('10.2 回忆测试台只算不写：预览出线索、排名与配额/冷却诊断，不改 shown、冷却、权重、自动化状态', async () => {
+  await withRoot(async (root) => {
     const firstMs = new Date('2026-12-20T10:00:00+08:00').toISOString()
     addAnchor(root, { id: 'cherry-note', title: '樱桃测试台', weight: 4, tone: '笑', topic: '记忆测试', createdAt: '2026-12-20T09:00:00+08:00', exempt: 'none', clues: ['樱桃', '测试台'], body: '一颗用来验收的樱桃。' })
     addAnchor(root, { id: 'second-note', title: '樱桃保存', weight: 2, topic: '记忆测试', createdAt: '2026-12-19T09:00:00+08:00', exempt: 'none', clues: ['樱桃'], body: '第二张同主题卡。' })
@@ -117,7 +117,8 @@ ok('10.2 回忆测试台只算不写：预览出线索、排名与配额/冷却�
     writeNewFile(root, 'logs/automation-state.json', JSON.stringify({ version: 1, lastRunAt: '2026-12-20T02:30:00.000Z' }))
     const before = snapshot(root)
     const cfg = { ...effectiveConfig({ root }, root), recallCooldownMinutes: 30, recallTopK: 6 }
-    const r = dryRunRecall(root, cfg, { text: '樱桃测试台', now: nowDate })
+    const r = await dryRunRecall(root, cfg, { text: '樱桃测试台', now: nowDate })
+    assert.equal(r.engine, 'keyword')
     assert.equal(r.readOnly, true)
     assert.deepEqual(r.clues, ['樱桃', '测试台'])
     assert.ok(r.top.length >= 1)
@@ -131,25 +132,25 @@ ok('10.2 回忆测试台只算不写：预览出线索、排名与配额/冷却�
     assert.deepEqual(snapshot(root), before)
     // 同一句话另一时刻：fresh 卡片进冷却，只出现在解释里，top 不选它，账本仍一字不动。
     const soon = new Date('2026-12-20T10:05:00+08:00')
-    const cooled = dryRunRecall(root, cfg, { text: '樱桃测试台', now: soon })
+    const cooled = await dryRunRecall(root, cfg, { text: '樱桃测试台', now: soon })
     assert.equal(cooled.top.some((x) => x.card.id === 'cherry-note'), false)
     assert.equal(cooled.cooledDown.some((x) => x.card.id === 'cherry-note'), true)
     assert.deepEqual(snapshot(root), before)
-    assert.throws(() => dryRunRecall(root, cfg, { text: '   ', now: nowDate }), /先写一句/)
-    assert.throws(() => dryRunRecall(root, cfg, { text: '长'.repeat(2001), now: nowDate }), /太长/)
-    const quiet = dryRunRecall(root, cfg, { text: '的', now: nowDate })
+    await assert.rejects(() => dryRunRecall(root, cfg, { text: '   ', now: nowDate }), /先写一句/)
+    await assert.rejects(() => dryRunRecall(root, cfg, { text: '长'.repeat(2001), now: nowDate }), /太长/)
+    const quiet = await dryRunRecall(root, cfg, { text: '的', now: nowDate })
     assert.equal(quiet.clues.length, 0)
     assert.equal(quiet.evaluated, false, '零线索时没有真正评估任何卡片，界面不应声称没有落选者')
     assert.deepEqual(snapshot(root), before)
   })
 })
 
-ok('10.2b 回忆测试台诊断补全：没命中线索的卡片单独可见，不混进入选或门槛落选', () => {
-  withRoot((root) => {
+await okAsync('10.2b 回忆测试台诊断补全：没命中线索的卡片单独可见，不混进入选或门槛落选', async () => {
+  await withRoot(async (root) => {
     addAnchor(root, { id: 'hit-note', title: '樱桃测试台', weight: 4, topic: '记忆测试', createdAt: NOW, exempt: 'none', clues: ['樱桃', '测试台'], body: '正文甲' })
     addAnchor(root, { id: 'miss-note', title: '蓝莓保存', weight: 4, topic: '另一主题', createdAt: NOW, exempt: 'none', clues: ['蓝莓'], body: '正文乙' })
     const cfg = { ...effectiveConfig({ root }, root), recallTopK: 1, recallCooldownMinutes: 0 }
-    const r = dryRunRecall(root, cfg, { text: '樱桃测试台', now: nowDate })
+    const r = await dryRunRecall(root, cfg, { text: '樱桃测试台', now: nowDate })
     assert.equal(r.evaluated, true)
     assert.equal(r.unmatched.length, 1)
     assert.equal(r.unmatched[0].card.id, 'miss-note')
@@ -341,7 +342,7 @@ ok('10.9 运行与设置：状态实时读闭包；设置写入即改 getCfg 同
     assert.equal(st.automation.reviewGapHours, 6)
     assert.equal(st.automation.lastAutoRecallAt, NOW)
     let settings = h.service.settings()
-    assert.equal(settings.rows.length, 19)
+    assert.equal(settings.rows.length, 20)
     assert.equal(settings.rows.find((r) => r.key === 'reviewGapHours').group, 'control')
     assert.equal(settings.rows.find((r) => r.key === 'recallTopK').group, 'recall')
     assert.equal(settings.rows.find((r) => r.key === 'useCap').group, 'weight')
@@ -576,7 +577,7 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(JSON.stringify(guidePages), /旧卡也能在图书馆里修订、归档或退役/)
   assert.match(JSON.stringify(guidePages), /豁免标记的核心记忆只随插件结构升级/)
   const guideText = guidePages.map((p) => [p.title, p.lead, ...p.points.map((v) => v.title + v.text), p.note].join('')).join('')
-const testTokens = [process.env.USERNAME || '', 'D:\\real-user-memory', 'cand-202612', 'pend-202612'].filter((x) => x.length >= 7)
+  const testTokens = [process.env.USERNAME || '', 'D:\\yu-memory-beta', 'cand-202612', 'pend-202612'].filter((x) => x.length >= 7)
   assert.equal(testTokens.some((x) => guideText.includes(x)), false, '给朋友的欢迎信不能夹带本机真实记忆内容或私有路径')
   // 星图滚轮缩放：纯函数验证以指针为锚点、倍率/上下限、行模式换算；页面级滚轮不被全局劫持。
   const wheel = mod.__test && mod.__test.starWheelView
@@ -647,7 +648,7 @@ const testTokens = [process.env.USERNAME || '', 'D:\\real-user-memory', 'cand-20
   assert.match(src, /setResultError\('把结果或下文写一句，才算有始有终。'\)/)
   assert.match(src, /className: 'ymc-field-error', id: errorId, role: 'alert'/)
   // 图书馆目录化：首页只取概览，翻目录才带分页参数取摘要，点开某张卡才按 id 取全文。
-  assert.match(src, /function useResource\(path, version\)/)
+  assert.match(src, /function useResource\(path, version, headers\)/)
   assert.match(src, /useResource\('\/library\/overview', version\)/)
   assert.match(src, /const catalogPath = wantsCatalog && !active \? '\/library\?' \+ params\.toString\(\) : null/)
   assert.match(src, /params\.set\('page', String\(page\)\)/)
@@ -672,7 +673,7 @@ const testTokens = [process.env.USERNAME || '', 'D:\\real-user-memory', 'cand-20
   // v0.14 舒展版：星域给足留白，全景只常驻大主题名，小星域放大/搜索/悬停时才显名。
   const buildStarLayout = mod.__test && mod.__test.buildStarLayout
   assert.equal(typeof buildStarLayout, 'function')
-  const topicCounts = [['事件', 197], ['偏好', 54], ['知识', 49], ['重要时刻', 23], ['人格', 17], ['用户', 15], ['承诺', 7], ['光照', 3], ['系统/规则', 3], ['编码', 2], ['沟通', 2], ['关系', 2], ['绘画/设定图', 2], ['记忆核心', 2], ['雷点', 2], ['架构', 1], ['教训', 1], ['系统/能力', 1], ['压缩', 1], ['主题群一', 1], ['design', 1], ['structure', 1], ['web', 1], ['windows', 1], ['Windows', 1]]
+  const topicCounts = [['事件', 197], ['偏好', 54], ['知识', 49], ['重要时刻', 23], ['人格', 17], ['用户', 15], ['承诺', 7], ['光照', 3], ['系统/规则', 3], ['编码', 2], ['沟通', 2], ['关系', 2], ['绘画/设定图', 2], ['记忆核心', 2], ['雷点', 2], ['架构', 1], ['教训', 1], ['系统/能力', 1], ['压缩', 1], ['鱼的虚拟身体', 1], ['design', 1], ['structure', 1], ['web', 1], ['windows', 1], ['Windows', 1]]
   let starSeq = 0
   const starCards = []
   for (const [topic, count] of topicCounts) {
@@ -1324,7 +1325,7 @@ await okAsync('10.19 随包 AI 使用规约：只读内置文档，随安装分�
   assert.ok(guide.length > 5000)
   for (const heading of ['给 AI 的记忆核心使用规约', '## 1. 记忆的层级与分寸', '## 4. 复核、转正与清理', '## 6. 对用户隐私与记忆质量的承诺']) assert.ok(guide.includes(heading))
   for (const tool of ['memory_recall', 'memory_mark_used', 'memory_candidate', 'memory_pending_close', 'memory_promote', 'memory_guide', 'memory_journal']) assert.ok(guide.includes(tool), '规约应提到 ' + tool)
-  for (const secret of [process.env.USERNAME || '', path.join(os.homedir(), 'private-memory'), 'D:\\private-workspace', 'cand-202612', 'pend-202612']) {
+  for (const secret of [process.env.USERNAME || '', 'D:\\yu-memory-beta', 'D:\\old-store', 'cand-202612', 'pend-202612', 'D:\\work\\demo']) {
     if (secret.length >= 6) assert.equal(guide.includes(secret), false, '随包规约不能夹带私有内容：' + secret)
   }
   assert.match(guide, /不会自动转正|不自动决定长期去留/)

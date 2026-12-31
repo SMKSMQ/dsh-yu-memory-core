@@ -1,4 +1,4 @@
-// Step 14 独立小心脏（守护进程 v0.1）测试：只在临时目录跑，不碰真实记忆库。
+// Step 14 独立小心脏（守护进程 v0.1）测试：只在临时目录跑，不碰真实 D:\yu-memory-beta。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

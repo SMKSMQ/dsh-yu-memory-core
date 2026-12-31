@@ -68,8 +68,8 @@ ok('7.1 启动钩子：自动重建索引+权重账本；autoBackupOnStart 当�
 
 ok('7.2 配置面板：阈值/开关写入 config.json 立即生效，非法键/越界拒绝，reset 恢复初始，root 只读', () => withRoot((root) => {
   const base = { root }
-  assert.equal(CONFIG_META.length, 19)
-  for (const k of ['autoOrganize', 'autoRecall', 'eveningHour', 'reviewGapHours', 'recallClueLimit', 'recallMinRelevance', 'recallExemptQuota', 'recallTopicQuota', 'recallCooldownMinutes']) assert.equal(CONFIG_META.some((m) => m.key === k), true)
+  assert.equal(CONFIG_META.length, 20)
+  for (const k of ['autoOrganize', 'autoRecall', 'eveningHour', 'reviewGapHours', 'recallClueLimit', 'recallMinRelevance', 'recallExemptQuota', 'recallTopicQuota', 'recallCooldownMinutes', 'recallEngine']) assert.equal(CONFIG_META.some((m) => m.key === k), true)
   let eff = effectiveConfig(base, root)
   assert.equal(eff.recallTopK, 6)
   assert.equal(eff.autoIndex, true)
@@ -82,7 +82,7 @@ ok('7.2 配置面板：阈值/开关写入 config.json 立即生效，非法键/
   const rep2 = setConfigOverride(root, base, 'autoBackupOnStart', 'true')
   assert.equal(rep2.effective.autoBackupOnStart, true)
   assert.equal(effectiveConfig(base, root).autoBackupOnStart, true)
-  throws(() => setConfigOverride(root, base, 'root', 'D:\\other-memory-root'), '不可调项')
+  throws(() => setConfigOverride(root, base, 'root', 'E:\\other'), '不可调项')
   throws(() => setConfigOverride(root, base, 'recallTopK', '0'), '超出范围')
   throws(() => setConfigOverride(root, base, 'decayDays', '1.5'), '整数')
   throws(() => setConfigOverride(root, base, 'autoIndex', 'maybe'), '开关')
@@ -104,8 +104,8 @@ await okAsync('7.3 完成度自测：模拟对话全流程（记进来→睡觉�
       systemPrompt: { section: (s) => { sections.push(s); return () => {} } },
     }
     mod.apply(ctx, { root })
-  assert.equal(tools.size, 23)
-    for (const need of ['memory_config', 'memory_status', 'memory_recall']) assert.equal(tools.has(need), true)
+  assert.equal(tools.size, 30)
+    for (const need of ['memory_config', 'memory_status', 'memory_recall', 'memory_activation_shadow']) assert.equal(tools.has(need), true)
     assert.equal(tools.has('memory_migrate'), false)
     assert.equal(sections.length, 1)
     assert.match(sections[0].name, /yu-memory-core:recall-first/)
@@ -113,13 +113,13 @@ await okAsync('7.3 完成度自测：模拟对话全流程（记进来→睡觉�
     const today = dayStamp(new Date())
     const c1 = await tools.get('memory_candidate').execute({ eventId: 'chat:ev-1', title: '今晚按步骤图做第七步', body: '先做 7.1-7.4，7.5 暂缓', topic: '工作', clues: '步骤图,插件', weightHint: 4, tone: '认真' })
     const candId = /已记候选卡：(cand-[^\n]+)/.exec(c1.text)[1]
-    const j1 = await tools.get('memory_journal').execute({ eventId: 'chat:ev-1', text: '阿明说打包发布先不做了，做到 7.4' })
+    const j1 = await tools.get('memory_journal').execute({ eventId: 'chat:ev-1', text: '晟说打包发布先不做了，做到 7.4' })
     assert.match(j1.text, /已写入小账本/)
-    const col1 = await tools.get('memory_collect').execute({ title: '官方插件文档', source: 'D:\\example-plugins\\docs', summary: 'Config 与生命周期钩子', kind: 'note', clues: '插件,文档' })
+    const col1 = await tools.get('memory_collect').execute({ title: '官方插件文档', source: 'D:\\DeepSeek Harness\\resources\\app.asar\\dsh\\docs', summary: 'Config 与生命周期钩子', kind: 'note', clues: '插件,文档' })
     assert.match(col1.text, /已收入排队：col-/)
     const p1 = await tools.get('memory_pending_add').execute({ title: '明晚一起看记忆核心前端清单', sourceEventId: 'chat:ev-2', clues: '前端,清单' })
     const pendId = /已记挂念：(pend-[^\n]+)/.exec(p1.text)[1]
-    const p2 = await tools.get('memory_pending_add').execute({ title: '问问阿明新备份要不要再看一眼', sourceEventId: 'chat:ev-3' })
+    const p2 = await tools.get('memory_pending_add').execute({ title: '问问晟新备份要不要再看一眼', sourceEventId: 'chat:ev-3' })
     const pend2 = /已记挂念：(pend-[^\n]+)/.exec(p2.text)[1]
 
     const ev = await tools.get('memory_evening_screen').execute({ day: today })

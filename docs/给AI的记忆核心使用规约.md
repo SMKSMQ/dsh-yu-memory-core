@@ -68,9 +68,11 @@
 
 ### 2.4 挂念账
 
-- 新增：`memory_pending_add`，必填标题与 `sourceEventId`；说明想回头问什么、为什么挂着、下次从哪接上。
-- 回看：`memory_pending_list`，默认看 open；它适合「没聊完 / 等一个结果 / 以后要确认」，不是待办管理器。别用挂念催用户，也别把每件日程都记成挂念。
-- 了结：`memory_pending_close`，写**实际结果**，不要写「以后有空再说」；`remember` 默认 true 会顺带沉淀一张候选，若结果没有长期留存价值才传 false。
+- 新增：`memory_pending_add`，必填标题与 `sourceEventId`；说明想回头问什么、为什么挂着、下次从哪接上。若这件事有明确的时机/条件，可带可选字段：`remindAt`（什么时候才可提）、`expireAt`（过这个时点就算了）、`intentState`（waiting 等待中 / needs_info 需补信息 / ready 可提）、`repeat`（once / daily / weekly，需带 remindAt）、`evidence`（依据/证据）。旧式只写标题的挂念默认「等待中」，不是随时可提；纯跟进、没有时点的普通挂念照旧只传标题与 sourceEventId 即可。
+- 回看：`memory_pending_list`，默认看 open；可用 `state` 筛派生状态（waiting/needs_info/ready/done/void）。它适合「没聊完 / 等一个结果 / 以后要确认」，不是待办管理器。别用挂念催用户，也别把每件日程都记成挂念；还没到点、还在等补信息的，更不要当成该现在提的事。
+- 改计划/作废：`memory_pending_update` 改时点、到期、状态、重复、证据或 `rearm` 重新到期；`memory_pending_void` 写原因作废（`result` 记「作废：…」），不再提醒，也不会沉淀候选。到期已过期的挂念会自动从 open 隐藏，但原始快照还在。
+- 提醒发出：`memory_pending_remind` 只记「这次已经提过了」，把状态留在 open 等回应，不等于了结，也不会再自动弹出同一时点；daily/weekly 会推进下一次时点，once 需设新时点或 `rearm` 才会再次可提。只有真把这件事说出来/提了才调它，不要为了“看起来在跟进”刷次数。
+- 了结：`memory_pending_close`，写**实际结果**（可带 `resultEvidence`），不要写「以后有空再说」；`remember` 默认 true 会顺带沉淀一张候选，若结果没有长期留存价值才传 false。
 - 只是过了很久不算了结；两件事只做了一半，就在结果里说清做到了哪、还差什么。
 
 ## 3. 工具速查（别只看名字，先看副作用）
@@ -88,6 +90,7 @@
 | `memory_consolidation_log` | 看初筛/降权/转正日志 | 回答「昨晚跑没跑」用事实日志，不靠猜 |
 | `memory_config`（get） | 看当前阈值与覆盖开关 | 改动见下 |
 | `memory_recall` | 补查长期卡 + 带出 open 挂念 | 会记这些卡的 shown；不是零副作用；展示不等于采用，别每轮无脑多调 |
+| `memory_activation_shadow` | 只读看近 N 天「召回候选→注入→用到」影子汇总 | 只追加、不改召回；没标记用到不等于没用，别拿它催人刷记账 |
 
 ### 会写入；按规则用，别当玩具
 
@@ -99,7 +102,9 @@
 | `memory_lesson` | 新工作教训候选（`kindHint: knowledge`，已写规则/边界/出处/证据） | 只在任务收尾或用户点明时提名真教训；仍是候选，不自动转正，不写流水账与客户隐私 |
 | `memory_collect` | 收料队列一条 | 标题/来源真实，摘要说明它是什么而非你相信它 |
 | `memory_pending_add` | 新增一条 open 挂念 | 有来源事件、有下文可回写 |
+| `memory_pending_update` / `memory_pending_remind` | 改计划或状态 / 记一次提醒已发出（仍 open） | 提醒发出≠了结；等待中/需补信息不能标已提 |
 | `memory_pending_close` | closed 快照和结果；可并生候选 | 必填实际结果；别替没做完的事销账 |
+| `memory_pending_void` | 作废 closed 快照并写原因 | 写清作废原因；作废后不提醒不沉淀候选 |
 | `memory_evening_screen` | 当天初筛登记、提名候选（可补昨天并记 auto-fill） | 晚安/收工时或发现昨晚漏做时调；它只是提名，不转正、不删候选 |
 | `memory_demote_stale` | 给超期仍未选中的候选追加 demoted 快照 | 复核后清尾用，不是删除；不要用它报复/压掉不同意见 |
 | `memory_promote` | 新建 active 锚点/知识条目并记 promoted | 见第 4 节；写进长期就应担得起长期责任 |

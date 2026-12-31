@@ -82,10 +82,10 @@ ok('9.1 停用词/单字过滤 + 子串合并：泛词与单字不进线索', ()
     assert.equal(isStopTerm('的'), true)
     assert.equal(isStopTerm('觉得'), true)
     assert.equal(isStopTerm('a'), true)
-    assert.equal(isStopTerm('猫'), true, '单个汉字默认不进线索')
+    assert.equal(isStopTerm('鱼'), true)
     assert.equal(isStopTerm('鲸鳍'), false)
-    const a = extractClues(root, { clues: ['的', '了', '这个', '记忆', '记忆核心', '猫', '鲸鳍', '自动化', '自动'] })
-    assert.deepEqual(a, ['记忆核心', '鲸鳍', '自动化'])
+    const a = extractClues(root, { clues: ['的', '了', '这个', '记忆', '记忆核心', '鱼', '猫', '自动化', '自动'] })
+    assert.deepEqual(a, ['记忆核心', '自动化'])
     const b = extractClues(root, { text: '的 了 是 在 我 你 这个 那个' })
     assert.deepEqual(b, [])
   })
@@ -201,8 +201,8 @@ await okAsync('9.6 pre-step 指代词用上文扩展；配置新增 5 项可调�
     assert.ok(live.stats.lastAutoRecallAt)
     for (const d of disposers) { try { d() } catch { /* 忽略 */ } }
 
-    // 配置：19 项 meta；新增项可读可写可钳制
-    assert.equal(CONFIG_META.length, 19)
+    // 配置：20 项 meta（含 recallEngine）；新增项可读可写可钳制
+    assert.equal(CONFIG_META.length, 20)
     for (const k of ['recallClueLimit', 'recallMinRelevance', 'recallExemptQuota', 'recallTopicQuota', 'recallCooldownMinutes']) {
       assert.equal(CONFIG_META.some((m) => m.key === k), true)
     }
@@ -258,19 +258,19 @@ ok('9.8 再防噪：英文按词边界匹配；非词表口水词不进自动线
 
 ok('9.9 十轮实测补漏：下了/上了/通知/瞎聊等口语词不再造线索、不再带偏召回', () => {
   withRoot((root) => {
-    for (const w of ['下了', '上了', '通知', '正常', '还早', '小时', '瞎聊', '听说', '不知道', '对话', '开始', '宝贝', '不要']) {
+    for (const w of ['下了', '上了', '通知', '正常', '还早', '小时', '瞎聊', '听说', '不知道', '对话', '开始', '助手', '不要']) {
       assert.equal(isStopTerm(w), true, w + ' 应被过滤')
     }
     // 只有噪声词 → 0 线索；真正有内容的词仍保留
-    assert.deepEqual(extractClues(root, { clues: ['下了', '通知', '瞎聊', '宝贝', '不要', '十一点', '出差'] }), ['十一点', '出差'])
-    addAnchor(root, { id: 'a-ding', title: '定下了自动记忆循环的AI适配设计', weight: 4, topic: '记忆', clues: ['记忆'], body: '正文' })
+    assert.deepEqual(extractClues(root, { clues: ['下了', '通知', '瞎聊', '助手', '不要', '十一点', '出差'] }), ['十一点', '出差'])
+    addAnchor(root, { id: 'a-ding', title: '定下了鱼记忆循环的AI适配设计', weight: 4, topic: '记忆', clues: ['记忆'], body: '正文' })
     addAnchor(root, { id: 'a-light', title: '通知重启状态灯', weight: 2, topic: '工具', clues: ['状态灯'], body: '正文' })
-    addAnchor(root, { id: 'a-work', title: '工作区挪到 D 盘·瞎聊目录', weight: 3, topic: '工作区', clues: ['工作区'], body: '正文' })
+    addAnchor(root, { id: 'a-work', title: '工作区挪到 D 盘·工作区', weight: 3, topic: '工作区', clues: ['工作区'], body: '正文' })
     addAnchor(root, { id: 'a-eleven', title: '约定加班日十一点收工', weight: 5, topic: '约定', clues: ['十一点'], body: '正文' })
     const cfg = { ...DEFAULT_CONFIG, recallCooldownMinutes: 0 }
     const now = new Date('2026-12-19T21:55:00+08:00')
-    // 这些句子之前会推一堆无关卡（定下了/通知重启/瞎聊目录），现在应 0 命中
-    for (const t of ['外面下了一天雪，明天休息', '等领导通知呗，小问题', '没啥话题，瞎聊呗', '宝贝真好']) {
+    // 这些句子之前会推一堆无关卡（定下了/通知重启/工作区），现在应 0 命中
+    for (const t of ['外面下了一天雪，明天休息', '等领导通知呗，小问题', '没啥话题，瞎聊呗', '助手真好']) {
       const r = rankCards(root, { text: t, cfg, requireClues: true, quotas: true, now })
       assert.deepEqual(r.top.map((x) => x.card.id), [], `「${t}」不应召回（线索：${r.clues.join('/')}）`)
     }
@@ -341,13 +341,13 @@ ok('9.12 出图请求的任务词扩展：画个自画像能找到“高精度�
   assert.deepEqual(expandTaskClues('给我做一张头像'), ['生图', '绘画', '可编辑', '像素画'])
   assert.deepEqual(expandTaskClues('我想生成一张海边夕阳的图'), ['生图', '绘画', '可编辑', '像素画'])
   assert.deepEqual(expandTaskClues('帮我改图，把背景换掉'), ['生图', '绘画', '可编辑', '像素画', '改图', '参考图'])
-  for (const t of ['今天天气不错', '周末去画室画画', '他叫我大画家阿明', '今天我自己给自己画了幅画', '帮我画个流程图', '做个架构图', '用代码画一幅像素画', '用 Python 画图', '用PIL绘制像素画']) {
+  for (const t of ['今天天气不错', '周末去画室画画', '他叫我大画家鱼', '今天我自己给自己画了幅画', '帮我画个流程图', '做个架构图', '用代码画一幅像素画', '用 Python 画图', '用PIL绘制像素画']) {
     assert.deepEqual(expandTaskClues(t), [], `「${t}」不应触发任务扩展`)
   }
   withRoot((root) => {
     addAnchor(root, { id: 'tool-pref', title: '爱好和工作分开-高精度交给千问', weight: 3, topic: '偏好', clues: ['爱好', '工作', '分工', '千问', '可编辑'], body: '正文' })
     addKnowledge(root, { id: 'k-annot', title: '设定图加中文标注：生图不写字，用代码叠', weight: 3, topic: '绘画', section: '绘画/设定图', tag: '生图', useWhen: '生成设定图后要加中文标注时', clues: ['标注', '设定图'], body: '正文' })
-    addAnchor(root, { id: 'noise-measure', title: '他叫我大画家阿明', weight: 5, exempt: 'weight5', topic: '陪伴', clues: ['一张', '画像'], body: '正文' })
+    addAnchor(root, { id: 'noise-measure', title: '他叫我大画家鱼', weight: 5, exempt: 'weight5', topic: '陪伴', clues: ['一张', '画像'], body: '正文' })
     const cfg = { ...DEFAULT_CONFIG, recallCooldownMinutes: 0, recallTopK: 5 }
     const now = new Date('2026-12-24T19:50:00+08:00')
     const plain = rankCards(root, { text: '画个自画像', cfg, requireClues: true, quotas: true, now })

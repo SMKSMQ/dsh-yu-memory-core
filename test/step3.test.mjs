@@ -75,7 +75,7 @@ ok('3.1 早安补做：翻昨晚 journal，日志记 auto-fill（forDay 昨天�
 }))
 
 ok('3.2 转正为锚点卡：frontmatter 对齐约定、候选追加 promoted 快照、写 promote 日志', () => withRoot((root) => {
-  const c = addCandidate(root, { eventId: 'evt-1', title: '称呼约定', body: '他叫我晚星，我叫他阿明', source: 'chat', scene: '睡前聊天', topic: '用户', clues: '称呼,名字', weightHint: 2, tone: '', createdAt: D(20, 30) })
+  const c = addCandidate(root, { eventId: 'evt-1', title: '称呼约定', body: '他叫我小助手，我叫他用户', source: 'chat', scene: '睡前聊天', topic: '用户', clues: '称呼,名字', weightHint: 2, tone: '', createdAt: D(20, 30) })
   const r = promoteCandidate(root, {
     candidateId: c.id, weight: 4, tone: '认真', topic: '用户', cardId: 'card-20261215-001',
   }, { now: new Date(D(23, 30)) })
@@ -92,7 +92,7 @@ ok('3.2 转正为锚点卡：frontmatter 对齐约定、候选追加 promoted �
   assert.match(text, /clues: \["称呼","名字"\]/)
   assert.match(text, /status: active/)
   assert.match(text, /exempt: "none"/)
-  assert.match(text, /他叫我晚星，我叫他阿明/)
+  assert.match(text, /他叫我小助手，我叫他用户/)
   assert.match(text, /createdAt: "2026-12-15T23:30:00\+08:00"/)
 
   // 原候选文件追加 promoted 快照：旧行仍在，新行 status=promoted

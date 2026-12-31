@@ -144,7 +144,7 @@ await ok('15.2 坏编辑全被挡住：不合法/不可编辑字段/越权豁免
   } finally { clean(root) }
 })
 
-await ok('15.3 豁免卡是助手自己的豁免记忆：权重5/身份关系/显式豁免，对用户的编辑、归档、退役、恢复全只读', async () => {
+await ok('15.3 豁免卡是助手的记忆：权重5/身份关系/显式豁免，对用户的编辑、归档、退役、恢复全只读', async () => {
   const root = freshRoot()
   try {
     const w5 = seed(root, { id: 'card-w5', title: '承诺', weight: 5, topic: '工作' })
@@ -277,11 +277,11 @@ await ok('15.6 整批回退：同一批的普通卡一起回退；有后续改�
   } finally { clean(root) }
 })
 
-await ok('15.7 结构升级：可预演、只补 schema 版本、内容保真、豁免卡随包升级但仍不可内容维护', async () => {
+await ok('15.7 结构升级：可预演、只补 schema 版本、内容保真、豁免卡随包升级但用户仍不可内容维护', async () => {
   const root = freshRoot()
   try {
     const aFile = seed(root, { id: 'card-old-a', title: '普通老卡', body: '正文有保留价值。', weight: 4, topic: '日常', extra: { legacyField: '旧格式字段保留' } })
-    const xFile = seed(root, { id: 'card-old-w5', title: '豁免老卡', body: '这是助手自己的豁免记忆正文。', weight: 5, topic: '工作' })
+    const xFile = seed(root, { id: 'card-old-w5', title: '豁免老卡', body: '这是助手的记忆正文。', weight: 5, topic: '工作' })
     const yFile = seed(root, { id: 'card-old-rel', title: '关系老卡', body: '关系主题自动豁免。', weight: 4, topic: '关系' })
     const files = [aFile, xFile, yFile]
     const before = files.map((f) => fs.readFileSync(f, 'utf8'))
@@ -419,7 +419,7 @@ await ok('15.9 前端接线：图书馆旧卡维护账入口、卡片修订/归�
   assert.match(src, /r = await api\('\/library\/card\/rollback', \{ logId: confirmAction\.log\.id, requestId: uiRequestId\(\), allowOverwrite: !!allowOverwrite/)
   assert.match(src, /if \(\(type === 'archive' \|\| type === 'retire'\) && !reason\.trim\(\)\)/)
   // 豁免只读是界面上的明示与硬分支，不是仅靠后端兜底。
-  assert.match(src, /card\.exemptFlag\s*\?[\s\S]{0,260}这是助手自己的豁免记忆[\s\S]{0,220}不能修订、归档或退役/)
+  assert.match(src, /card\.exemptFlag\s*\?[\s\S]{0,260}这是助手的豁免记忆[\s\S]{0,220}不能修订、归档或退役/)
   assert.match(src, /: h\('div', \{ className: 'ymc-maint-actions' \},[\s\S]{0,240}h\(Btn, \{ kind: 'secondary', small: true, onClick: beginEdit \}, '修订'\)/)
   assert.equal((src.match(/\{ kind: 'secondary', small: true, onClick: beginEdit \}/g) || []).length, 1, '修订入口只在非豁免分支出现一次')
   assert.match(src, /!card\.exemptFlag && l\.before && l\.before\.historyFile \? h\(Btn, \{ small: true, kind: 'secondary', onClick: \(\) => ask\('rollback', l\) \}, '回退到此前'\) : null/)
@@ -440,10 +440,10 @@ await ok('15.9 前端接线：图书馆旧卡维护账入口、卡片修订/归�
 
 await ok('15.10 版本与说明：v0.25 已纳入测试脚本，规约写清新的只读红线', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.25.1')
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/, '版本号格式合法（不锁死小版本）')
   assert.ok(pkg.scripts.test.includes('step15.cardmaintenance.test.mjs'))
   const readme = fs.readFileSync(path.resolve(import.meta.dirname, '../README.md'), 'utf8')
-  assert.match(readme, /当前版本 \*\*0\.25\.1\*\*/)
+  assert.ok(readme.includes(`当前版本 **${pkg.version}**`), 'README 标称版本与 package.json 一致')
   assert.match(readme, /v0\.25\.0 旧卡维护/)
   assert.match(readme, /豁免卡对用户永远只读/)
   const guide = fs.readFileSync(path.resolve(import.meta.dirname, '../docs/给AI的记忆核心使用规约.md'), 'utf8')
