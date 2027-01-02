@@ -245,8 +245,6 @@ window.__ModuleLoader__.load({
         'gap-wake': '间隔复核提醒', 'gap-reminder': '间隔复核提醒',
         'morning-wake': '复核提醒', 'morning-reminder': '复核提醒', 'pre-step': '每轮预召回',
         'manual-screen': '手动初筛', 'restore-backup': '从备份恢复',
-        'heart-reflect': '心跳 · 独处', 'heart-speak': '心跳 · 主动说一句',
-        'heart-user': '心跳 · 他回话了', 'heart-error': '心跳 · 报错',
       })[type] || type || '自动事件'
     }
     function eventDetail(ev) {
@@ -257,13 +255,6 @@ window.__ModuleLoader__.load({
         const j = ev.journalFound === false ? '（今天没翻到小账本）' : ''
         return day + '提名 ' + (ev.nominations ?? 0) + ' 张，带过 ' + (ev.carriedOver ?? 0) + ' 张' + j
       }
-      if (ev.type === 'heart-reflect') {
-        const first = Array.isArray(ev.whispers) && ev.whispers.length ? '「' + clip(ev.whispers[0], 36) + '」' : ''
-        return '独处写下 ' + (ev.added ?? 0) + ' 句心声' + (first ? '：' + first : '')
-      }
-      if (ev.type === 'heart-speak') return ev.mode === 'forced' ? '手动试了一次：冒泡说了一句' : ev.mode === 'tick' ? '到点冒泡说了一句' : '独处后攒够念，主动说了一句'
-      if (ev.type === 'heart-user') return typeof ev.nian === 'number' ? '心里的念回落到 ' + fmtNum(ev.nian, 1) : '心里的念落了下来'
-      if (ev.type === 'heart-error' && ev.where) return (ev.where === 'speak' ? '冒泡失败：' : ev.where === 'reflect' ? '独处失败：' : ev.where + '：') + (ev.message || '')
       if (ev.type === 'restore-backup' && Array.isArray(ev.files)) return (ev.message || '') + '：' + ev.files.join('、')
       if (Array.isArray(ev.hits)) return '命中 ' + ev.hits.length + ' 张'
       if (typeof ev.hits === 'number') return '取回 ' + ev.hits + ' 张'
@@ -379,7 +370,7 @@ window.__ModuleLoader__.load({
         title: '我整理、提醒，但我不替你作主。',
         lead: '记忆一旦被错记，会影响后面的每一次判断。所以我把“整理”和“决定”分得很清楚。',
         points: [
-          { glyph: '问', title: '要不要留，由你点头', text: '自动整理只会把候选放到桌面上；不会自动转正、不会自动丢弃，也不会把预览过的内容算成“用过”。' },
+          { glyph: '问', title: '长期去留，自动整理代劳，你随时可纠正', text: '候选先留在待复核池，平时不会擅自入馆；对话沉默超过设定间隔（默认 6 小时）且 DSH 仍在运行时，自动整理会用本地模型判断候选是否转正（有每轮上限）。不会自动丢弃候选，也不会把预览过的内容算成“用过”；归属或转正结果不对，可随时纠正。' },
           { glyph: '改', title: '记错、过时，可以处理', text: '你可以在复核收件箱里转正、改写或丢掉新候选；入馆的旧卡也能在图书馆里修订、归档或退役，每一步都留底，可回退。带豁免标记的核心记忆只随插件结构升级，内容不拿来给用户改写。' },
           { glyph: '藏', title: '私事，要慎重写进来', text: '我的数据在你自己的电脑里，但被召回的卡会作为上下文交给模型。不要把我当密码箱，更不要放密码、身份凭证或别人的隐私。' },
         ],
@@ -401,7 +392,7 @@ window.__ModuleLoader__.load({
         title: '大部分时候，交给默认就好。',
         lead: '默认设置是按“安静、别打扰、可回头查”来挑的。想了解它何时动手，看这几条。',
         points: [
-          { glyph: '晚', title: '晚间初筛：只提名', text: '默认每晚 22:30 左右整理一次，有新的候选就替你摆到复核收件箱，不会擅自入馆。' },
+          { glyph: '晚', title: '晚间初筛只提名；沉默够久才自动整理', text: '默认每晚 22:30 左右做初筛提名，不擅自入馆；真正用本地模型自动固化候选，只在对话沉默超过设定间隔且 DSH 运行时由自动整理任务触发，不是一有候选就立刻转正。' },
           { glyph: '醒', title: '自动召回与提醒', text: '正式回话前，会按当前话题带起少量相关的长期卡；如果长时间没有对话、又有候选在等你，我可能会轻唤一次。间隔可在设置里改，0 可关闭提醒。' },
           { glyph: '备', title: '备份只增不删，恢复要过确认', text: '手动“立即备份”只读取记忆库，把新备份放进 backups；运行与设置里可以看备份、校验快照、恢复整库——恢复前会先自动留一份现场安全备份，旧备份不删。恢复会把记忆回退到快照当时，这是一件要由你确认的慎重事。自动整理和间隔复核只在 DSH 运行期间工作，关掉 DSH 我就睡着。' },
         ],
@@ -2344,12 +2335,12 @@ window.__ModuleLoader__.load({
       if (res.loading && !res.data) return h('div', { className: 'ymc-page' }, h(Loading, { text: '正在打开复核收件箱…' }))
       if (res.error) return h('div', { className: 'ymc-page' }, h(ErrorBox, { message: res.error, onRetry: res.reload }))
       return h('div', { className: 'ymc-page' },
-        h(PageHead, { eyebrow: '馆长把关 · 候选卡', title: '复核收件箱', desc: '自动整理只提名，不替你做主。觉得值得留，就转正；过期的、太琐碎的，可以不留。' }),
+        h(PageHead, { eyebrow: '馆长把关 · 候选卡', title: '复核收件箱', desc: '自动整理会在沉默够久后由本地模型代判去留；你仍可随时转正、纠正或调整策略，过期的、太琐碎的可以不留。' }),
         h('div', { className: 'ymc-inbox-wrap' },
           h('aside', { className: 'ymc-inbox-list ymc-panel' },
             h('div', { className: 'ymc-panel-head' }, h('h3', null, '等我复核'), h('span', { className: 'ymc-count' }, pending.length)),
             pending.length === 0 ? h('div', { className: 'ymc-side-empty' }, '收件箱空了，可以安心喝茶。') : pending.map((c) => h('button', { type: 'button', key: c.id, className: 'ymc-inbox-item' + (selected && selected.id === c.id ? ' active' : ''), onClick: () => setSelectedId(c.id) },
-              h('span', { className: 'ymc-inbox-dot' }), h('div', null, h('strong', null, (c.emotionalPeak === true ? '★ ' : '') + c.title), h('small', null, fmtDate(c.createdAt) + (c.kindHint === 'knowledge' ? ' · 工作教训' : '') + (c.emotionalPeak === true ? ' · 情感峰值' : '') + (c.topic ? ' · ' + c.topic : '')))))), 
+              h('span', { className: 'ymc-inbox-dot' }), h('div', null, h('strong', null, c.title), h('small', null, fmtDate(c.createdAt) + (c.kindHint === 'knowledge' ? ' · 工作教训' : '') + (c.topic ? ' · ' + c.topic : '')))))), 
           h('div', { className: 'ymc-inbox-main' }, selected
             ? pending.map((c) => h('div', { key: c.id, hidden: c.id !== selected.id }, h(ReviewForm, { candidate: c, notify, onChanged: () => { bump(); res.reload() } })))
             : h('div', { className: 'ymc-panel' }, h(Empty, { mark: '净', title: '没有待复核的候选卡', text: '有新候选时，它们会先躺在这里，等你决定要不要留。'})))),
@@ -2448,10 +2439,9 @@ window.__ModuleLoader__.load({
       }
       return h('div', { className: 'ymc-review ymc-panel' },
         h('div', { className: 'ymc-review-head' },
-          h('div', null, h('div', { className: 'ymc-eyebrow' }, c.emotionalPeak === true ? '正在看一张候选 · ★ 情感峰值' : '正在看一张候选'), h('h3', null, c.title)),
+          h('div', null, h('div', { className: 'ymc-eyebrow' }, '正在看一张候选'), h('h3', null, c.title)),
           h('div', { className: 'ymc-review-meta' }, h('span', null, '记于 ' + fmtDate(c.createdAt)), c.tone ? h(Tag, null, c.tone) : null, c.topic ? h(Tag, { tone: 'amber' }, c.topic) : null)),
           h('div', { className: 'ymc-original' }, h('span', null, c.kindHint === 'knowledge' ? '工作教训 · 待复核的知识卡胚子' : '候选原文'), h('p', null, c.body || '（空白）'),
-            c.emotionalPeak === true && c.peakWhy ? h('p', { style: { marginTop: '8px', opacity: 0.82 } }, '★ 为何要紧：' + c.peakWhy) : null,
             c.kindHint === 'knowledge' && c.evidence ? h('p', { style: { marginTop: '8px', opacity: 0.82 } }, '这次经过：' + c.evidence) : null,
             c.kindHint === 'knowledge' ? h('p', { style: { marginTop: '8px', opacity: 0.78 } }, '这是干活时长出来的教训胚子，能不能入馆由你定：以后还用得上就收成知识卡，只对这一次有用就放下；如果这次没真教训，跳过它就行。') : null),
         h('div', { className: 'ymc-form-grid' },
@@ -2689,7 +2679,7 @@ window.__ModuleLoader__.load({
       ['advanced', '高级与维护', '启动时的索引、备份，以及前置召回规则。'],
     ]
     const FRIENDLY = {
-      autoOrganize: ['自动整理', '定时做晚间初筛和日维护；沉默够久且还有候选时，提醒复核。'],
+      autoOrganize: ['自动整理', '定时做晚间初筛和日维护；沉默够久且还有候选时，用本地模型自动固化并按策略转正（可手动催办与纠正）。'],
       autoRecall: ['每轮自动预召回', '每次正式回复前，自动想起相关长期卡并放进上下文。'],
       reviewGapHours: ['间隔复核阈值（小时）', '距上一条真人消息这么久、且还有候选等我复核时，自动唤起一次。沉默更久也照常提醒，不设上限；0 为关闭。'],
       eveningHour: ['晚间初筛时间（点）', '每晚到这个小时后 30 分钟做当天初筛，例如 22 → 22:30。'],
@@ -2871,7 +2861,7 @@ window.__ModuleLoader__.load({
           h(JournalRecent),
           h('section', { className: 'ymc-panel ymc-events-panel' },
             h('div', { className: 'ymc-panel-head' }, h('h3', null, '最近自动事件'), h('small', null, recentEvents.length ? '保留最近 ' + recentEvents.length + ' 条 · 新的在前 · 重启后仍在' : '重启后仍在')),
-            recentEvents.length === 0 ? h('p', { className: 'ymc-muted-line' }, '还没有自动事件。发生自动召回、定时整理、心跳冒泡或手动初筛后会记在这里，重开客户端也还能查到。') : h('div', { className: 'ymc-event-list' }, recentEvents.map((ev, i) => h('div', { key: (ev.at || '') + i, className: 'ymc-event' }, h('span', { className: 'ymc-event-dot' }), h('div', null, h('strong', null, eventLabel(ev.type || ev.kind || ev.action)), h('small', null, fmtDate(ev.at || ev.time, true)), eventDetail(ev) ? h('p', null, eventDetail(ev)) : null))))))))
+            recentEvents.length === 0 ? h('p', { className: 'ymc-muted-line' }, '还没有自动事件。发生自动召回、定时整理或手动初筛后会记在这里，重开客户端也还能查到。') : h('div', { className: 'ymc-event-list' }, recentEvents.map((ev, i) => h('div', { key: (ev.at || '') + i, className: 'ymc-event' }, h('span', { className: 'ymc-event-dot' }), h('div', null, h('strong', null, eventLabel(ev.type || ev.kind || ev.action)), h('small', null, fmtDate(ev.at || ev.time, true)), eventDetail(ev) ? h('p', null, eventDetail(ev)) : null))))))))
     }
 
     function fmtBytes(n) {

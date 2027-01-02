@@ -81,18 +81,18 @@ const POST_HEADERS = { origin: 'http://127.0.0.1:61579', 'x-yu-memory-ui': '1', 
 
 await ok('12.1 自动事件持久化：重启后仍在、只留白名单摘要、默认最多取最近 50 条', async () => {
   await withRoot(async (root) => {
-    appendAutoEvent(root, { type: 'heart-reflect', at: '2026-12-24T11:00:00+08:00', added: 1, wakes: 2, text: '不该落盘的心里话', whispers: ['心声原文'] })
+    appendAutoEvent(root, { type: 'routine', at: '2026-12-24T11:00:00+08:00', added: 1, wakes: 2, text: '不该落盘的长正文', privateNote: '私密备注' })
     appendAutoEvent(root, { type: 'manual-screen', at: '2026-12-24T11:01:00+08:00', forDay: '2026-12-24', nominations: 2, carriedOver: 1, journalFound: true, body: '候选正文也不该落盘' })
     const raw = fs.readFileSync(path.join(root, ...EVENTS_LOG.split('/')), 'utf8')
-    assert.ok(!raw.includes('不该落盘的心里话'))
-    assert.ok(!raw.includes('心声原文'))
+    assert.ok(!raw.includes('不该落盘的长正文'))
+    assert.ok(!raw.includes('私密备注'))
     assert.ok(!raw.includes('候选正文也不该落盘'))
     const rows = readRecentAutoEvents(root)
     assert.equal(rows.length, 2)
-    assert.equal(rows[0].type, 'heart-reflect')
+    assert.equal(rows[0].type, 'routine')
     assert.equal(rows[0].added, 1)
     assert.equal('text' in rows[0], false)
-    assert.equal('whispers' in rows[0], false)
+    assert.equal('privateNote' in rows[0], false)
     assert.equal(rows[1].type, 'manual-screen')
     assert.equal(rows[1].nominations, 2)
     assert.equal(rows[1].journalFound, true)

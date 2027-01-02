@@ -3,7 +3,6 @@
     - id: yu-memory-core
       name: dsh-yu-memory-core
       config:
-        root: 'D:\yu-memory-beta'
         useBonus: 0.2
         useCap: 2
         decayDays: 7

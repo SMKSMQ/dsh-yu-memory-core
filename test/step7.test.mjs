@@ -104,7 +104,8 @@ await okAsync('7.3 完成度自测：模拟对话全流程（记进来→睡觉�
       systemPrompt: { section: (s) => { sections.push(s); return () => {} } },
     }
     mod.apply(ctx, { root })
-  assert.equal(tools.size, 32)
+  // 公开版只发布核心记忆工具（26 个）；心跳、画面卡、情感峰值、近期状态与外部收料试点不随公开版发布
+  assert.equal(tools.size, 26)
     for (const need of ['memory_config', 'memory_status', 'memory_recall', 'memory_activation_shadow']) assert.equal(tools.has(need), true)
     assert.equal(tools.has('memory_migrate'), false)
     assert.equal(sections.length, 1)
@@ -115,8 +116,6 @@ await okAsync('7.3 完成度自测：模拟对话全流程（记进来→睡觉�
     const candId = /已记候选卡：(cand-[^\n]+)/.exec(c1.text)[1]
     const j1 = await tools.get('memory_journal').execute({ eventId: 'chat:ev-1', text: '晟说打包发布先不做了，做到 7.4' })
     assert.match(j1.text, /已写入小账本/)
-    const col1 = await tools.get('memory_collect').execute({ title: '官方插件文档', source: 'D:\\DeepSeek Harness\\resources\\app.asar\\dsh\\docs', summary: 'Config 与生命周期钩子', kind: 'note', clues: '插件,文档' })
-    assert.match(col1.text, /已收入排队：col-/)
     const p1 = await tools.get('memory_pending_add').execute({ title: '明晚一起看记忆核心前端清单', sourceEventId: 'chat:ev-2', clues: '前端,清单' })
     const pendId = /已记挂念：(pend-[^\n]+)/.exec(p1.text)[1]
     const p2 = await tools.get('memory_pending_add').execute({ title: '问问晟新备份要不要再看一眼', sourceEventId: 'chat:ev-3' })

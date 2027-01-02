@@ -8,6 +8,7 @@ import { ensureRoot } from '../lib/boundary.js'
 import { recallVector, recallSmart, shutdownVectorWorker } from '../lib/vector-index.js'
 import { buildAutoRecallContextSmart } from '../lib/routine.js'
 import { buildRecallQuery, isCurrentStateQuery, correctionMarker, rerankVectorItems } from '../lib/rerank.js'
+import { vectorDepsAvailable } from './_vector-env.mjs'
 
 const log = (s) => console.log('  ✓ ' + s)
 // 纯函数：查询改写 & 标记规则
@@ -71,6 +72,7 @@ const rrCafe = rerankVectorItems([
 assert.equal(rrCafe.items[0].card.id, 'cafe-new')
 log('重排：临时改期/改去的更正新卡也胜出；“原来”过去句仍让旧卡第一')
 
+if (vectorDepsAvailable()) {
 // 临时馆藏：真实向量 + 上下文替身
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yu-recall-gaps-'))
 ensureRoot(root)
@@ -116,4 +118,7 @@ try {
 } finally {
   shutdownVectorWorker()
   try { fs.rmSync(root, { recursive: true, force: true }) } catch {}
+}
+} else {
+  console.log('\n  - step17 的向量 + 上下文用例跳过：未检测到本地向量依赖；关键词路径的缺口回归已在上面跑完。')
 }

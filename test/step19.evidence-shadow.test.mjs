@@ -12,6 +12,7 @@ import {
 import { installAutoHooks } from '../lib/routine.js'
 import { shutdownVectorWorker } from '../lib/vector-index.js'
 import { assignAllCardsMode } from './_mode-fixture.mjs'
+import { vectorDepsAvailable } from './_vector-env.mjs'
 
 const log = (s) => console.log('  ✓ ' + s)
 const roots = []
@@ -174,6 +175,7 @@ try {
   log('没有日志时汇总给 0，不报错')
 
   // 5) 真接向量自动召回：pre-step 实际跑 ONNX 向量召回，REF-1 影子落盘且不改注入文本
+  if (vectorDepsAvailable()) {
   const root5 = freshRoot('vector-wiring')
   for (const [id, i] of [['a', 0], ['b', 1], ['c', 2], ['d', 3], ['e', 4]]) {
     putCard(root5, id, { title: cards[i].title, body: cards[i].body, clues: cards[i].clues })
@@ -202,6 +204,9 @@ try {
   assert.ok(fs.existsSync(path.join(root5, EVIDENCE_SHADOW_DIR, '2026-12-30.jsonl')))
   shutdownVectorWorker()
   log('真接向量自动召回：pre-step 落 REF-1 影子，注入文本照旧，影子失败/落盘都不改召回')
+  } else {
+    log('跳过第 5 项真实向量自动召回接线：未检测到本地向量依赖（前面 1–4 项已通过）')
+  }
 } finally {
   shutdownVectorWorker()
   for (const r of roots) fs.rmSync(r, { recursive: true, force: true })

@@ -1245,7 +1245,8 @@ await okAsync('10.19 随包 AI 使用规约：只读内置文档，随安装分�
   for (const secret of [process.env.USERNAME || '', 'D:\\yu-memory-beta', 'D:\\old-store', 'cand-202612', 'pend-202612', 'D:\\work\\demo']) {
     if (secret.length >= 6) assert.equal(guide.includes(secret), false, '随包规约不能夹带私有内容：' + secret)
   }
-  assert.match(guide, /不会自动转正|不自动决定长期去留/)
+  assert.match(guide, /对话沉默超过设定间隔（默认 6 小时）/)
+  assert.match(guide, /不是一有候选就立刻转正/)
   assert.match(guide, /密码、密钥、证件/)
   assert.ok(guide.includes('小账本的日常习惯'))
   assert.match(guide, /不是流水账，也不是只记惊天动地的大事/)

@@ -8,7 +8,7 @@ import {
   writeNewFile, readJsonl, foldById, isForbiddenTarget, FORBIDDEN_ROOTS,
 } from '../lib/boundary.js'
 import {
-  validateCandidate, validateJournalEntry, validateCollect, validatePending, validateUsage,
+  validateCandidate, validateJournalEntry, validatePending, validateUsage,
   validateConsolidationLog, secondWeight, decayWeight, compositeScore, isExempt, DEFAULT_CONFIG,
 } from '../lib/contract.js'
 
@@ -79,12 +79,9 @@ ok('候选卡校验（好/坏）', () => {
   assert.equal(validateCandidate({ ...good, tone: '开心' }).ok, false)
   assert.equal(validateCandidate({ ...good, title: '' }).ok, false)
 })
-ok('小账本/收料校验', () => {
+ok('小账本校验', () => {
   assert.equal(validateJournalEntry({ eventId: 'e1', source: 'chat', text: 'hi', at: now }).ok, true)
   assert.equal(validateJournalEntry({ eventId: 'e1', source: 'chat', text: '', at: now }).ok, false)
-  const col = { id: 'col-1', title: '资料', source: 'https://x', status: 'queued', addedAt: now, updatedAt: now }
-  assert.equal(validateCollect(col).ok, true)
-  assert.equal(validateCollect({ ...col, status: 'x' }).ok, false)
 })
 ok('挂念账校验（open/closed）', () => {
   const open = { id: 'pend-1', title: '明天问问他吃饭没', status: 'open', sourceEventId: 'e1', openedAt: now, updatedAt: now }

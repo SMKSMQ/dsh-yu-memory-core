@@ -8,8 +8,8 @@ function ok(name, fn) {
 }
 
 ok('28.1 只改口吻、不改数字/日期/路径/引号原话时通过', () => {
-  const source = '2026-12-30 晚，阿晟在 D:\\和鱼瞎聊 里说「先备份再改」，给尾巴留了 3 处固定点。'
-  const draft = '2026-12-30 晚，阿晟在 D:\\和鱼瞎聊 里说「先备份再改」，还给尾巴留了 3 处固定点。'
+  const source = '2026-12-30 晚，林晓在 D:\\示例工作区 里说「先备份再改」，给尾巴留了 3 处固定点。'
+  const draft = '2026-12-30 晚，林晓在 D:\\示例工作区 里说「先备份再改」，还给尾巴留了 3 处固定点。'
   const r = checkStyleFacts(source, draft)
   assert.equal(r.ok, true, describeFactIssues(r))
 })
@@ -32,10 +32,10 @@ ok('28.3 编造原文没有的数字/英文标识会被标记为多余事实', (
 })
 
 ok('28.4 丢掉原文专名会被单独点名', () => {
-  const source = '阿晟和曦宝在铜陵一起看纸板鲸尾。'
-  const draft = '他在老家一起看纸板鲸尾。'
+  const source = '林晓和小满在示例小镇一起看手工船模。'
+  const draft = '他在老家一起看手工船模。'
   const r = checkStyleFacts(source, draft)
-  assert.deepEqual(r.missingNames.sort(), ['曦宝', '铜陵', '阿晟'].sort())
+  assert.deepEqual(r.missingNames.sort(), ['小满', '示例小镇', '林晓'].sort())
 })
 
 ok('28.5 抽取器识别中文数量、URL 与版本号', () => {

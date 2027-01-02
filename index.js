@@ -4,7 +4,7 @@
 import { ensureRoot, manifest, assertAllowedRoot, FORBIDDEN_ROOTS } from './lib/boundary.js'
 import { normalizeConfig, SCHEMA_VERSION, PATHS, TONES } from './lib/contract.js'
 import {
-  addCandidate, listCandidates, addJournalEntry, addCollect, listCollects, storeSummary,
+  addCandidate, listCandidates, addJournalEntry, storeSummary,
 } from './lib/capture.js'
 import {
   initialReview, lastInitialReview, promoteCandidate, demoteStale, listConsolidationLog,
@@ -27,7 +27,6 @@ import {
 } from './lib/routine.js'
 import { createMemoryService, installWebApiWhenReady } from './lib/webapi.js'
 import { readAiGuide } from './lib/manual.js'
-import { installHeart, formatHeartStatus } from './lib/heart.js'
 import {
   appendAutoEvent, readRecentAutoEvents, sanitizeAutoEvent, MAX_VISIBLE_EVENTS,
 } from './lib/events.js'
@@ -36,16 +35,6 @@ import {
 } from './lib/activation-shadow.js'
 import { recordEvidenceShadow, EVIDENCE_SHADOW_DIR } from './lib/evidence-shadow.js'
 import { buildRecallQuery } from './lib/rerank.js'
-import {
-  WM1_LOG_PATH, writeRecentState, rollbackRecentState, formatRecentStateReport,
-  formatRecentStateHistory, recentStateAt,
-} from './lib/wm1.js'
-import {
-  markEmotionalPeak, formatEmotionalPeak, peakFirstSort,
-} from './lib/emotional-peak.js'
-import {
-  addVisualCard, searchVisualCards, listVisualCards, removeVisualCard, formatVisualHit,
-} from './lib/visual-card.js'
 import {
   ensureSessionMode, getSessionMode, sessionIdsOf, modeLabel,
 } from './lib/mode-state.js'
@@ -97,7 +86,7 @@ export function apply(ctx, config = {}) {
     const clean = sanitizeAutoEvent(ev)
     lastAutoEvents.push(clean)
     if (lastAutoEvents.length > MAX_VISIBLE_EVENTS) lastAutoEvents.splice(0, lastAutoEvents.length - MAX_VISIBLE_EVENTS)
-    try { appendAutoEvent(cfg.root, clean) } catch { /* 事件留痕失败不影响召回、整理或心跳主流程 */ }
+    try { appendAutoEvent(cfg.root, clean) } catch { /* 事件留痕失败不影响召回或整理主流程 */ }
     return clean
   }
 
@@ -146,22 +135,9 @@ export function apply(ctx, config = {}) {
     autoHooks.stats = { lastError: { at: new Date().toISOString(), message: 'installAutoHooks: ' + e.message } }
   }
 
-  // 11. 常驻心跳（第一版，可选）：程序心跳 → 内账 → 独处小模型攒心声 → 够念时叫主模型说一句。
-  // 默认关闭（heart/config.json enabled=false）；由 memory_heart 明确打开才跑。
-  let heartHooks = { stats: {}, tool: async () => '常驻心跳未装配。' }
-  let heartError = null
-  try {
-    heartHooks = installHeart(ctx, () => cfg, {
-      onEvent: (ev) => { recordAutoEvent(ev) },
-    })
-  } catch (e) {
-    heartError = e && e.message ? e.message : String(e)
-    heartHooks.stats = { lastError: 'installHeart: ' + heartError }
-  }
-
   const statusTool = {
     name: 'memory_status',
-    description: '查看记忆核心插件状态：新记忆库根目录、schema 版本、边界守卫与数据分区、候选/收料/挂念账/小账本的条数，以及强制自动化（自动整理/自动预召回）运行情况与最近自动事件。',
+    description: '查看记忆核心插件状态：新记忆库根目录、schema 版本、边界守卫与数据分区、候选/挂念账/小账本的条数，以及强制自动化（自动整理/自动预召回/间隔自动固化）运行情况与最近自动事件。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: OUTPUT,
     async execute() {
@@ -170,16 +146,16 @@ export function apply(ctx, config = {}) {
       const s = storeSummary(cfg.root)
       const lib = cardLibrarySummary(cfg.root)
       const lines = [
-        '记忆核心：Step 1 地基 + Step 2 采集层 + Step 3 巩固层 + Step 4 检索层 + Step 5 挂念账（目的层）+ Step 6 存储层 + Step 7 自动化与包装 + Step 8 强制自动化（定时整理/间隔复核提醒/每轮自动预召回/动态提醒）+ Step 9 召回质量（停用词过滤/IDF 相关度排序/配额与冷却/指代词扩展/精简注入）+ Step 10 DSH 前端（记忆图书馆/复核收件箱/回忆测试台/挂念账/运行与设置）+ Step 11 常驻心跳（第一版，可选，默认关闭）',
+        '记忆核心：本地长期记忆插件（地基 + 采集层 + 巩固层 + 检索层 + 挂念账 + 存储与备份 + 自动化 + 前端界面 + 双模式取用）。',
+        '阶段进度：Step 1 地基 · Step 3 巩固层 · Step 4 检索层 · Step 5 挂念账（目的层） · Step 6 存储层 · Step 7 自动化与包装 · Step 8 强制自动化（公开版保留核心；心跳/画面卡/情感峰值/近期状态/外部收料等本机试点不随公开版发布）。',
         `数据根：${root}`,
         `schema 版本：${mf.schemaVersion}（插件约定 ${SCHEMA_VERSION}）`,
         `写入边界：程序目录、DSH 用户目录等 ${FORBIDDEN_ROOTS.length} 处禁区受边界守卫保护；记忆读写仅限当前数据根`,
-        `记录概况：候选 ${s.candidates}（待定 ${s.candidatesOpen}）· 收料 ${s.collects}（排队 ${s.collectsQueued}）· 挂念 open ${s.pendingOpen} · 小账本 ${s.journalDays} 天 · 长期卡 锚点 ${lib.anchors} / 知识 ${lib.knowledge}（active ${lib.active}）`,
+        `记录概况：候选 ${s.candidates}（待定 ${s.candidatesOpen}）· 挂念 open ${s.pendingOpen} · 小账本 ${s.journalDays} 天 · 长期卡 锚点 ${lib.anchors} / 知识 ${lib.knowledge}（active ${lib.active}）`,
         '',
         '已约定的数据分区：',
         `  · ${PATHS.candidatesDir}/YYYY-MM-DD.jsonl  候选卡`,
         `  · ${PATHS.journalDir}/YYYY-MM-DD.md        当天小账本`,
-        `  · ${PATHS.collectDir}/YYYY-MM-DD.jsonl     外部收料`,
         `  · ${PATHS.pending}                      挂念账（open/closed）`,
         `  · ${PATHS.anchorsDir}/<id>.md               长期锚点卡`,
         `  · ${PATHS.knowledgeEntriesDir}/<id>.md      长期知识条目`,
@@ -197,12 +173,7 @@ export function apply(ctx, config = {}) {
         formatAutomationReport(cfg.root, cfg, autoHooks.stats),
         ...(lastAutoEvents.length ? ['最近自动事件：' + lastAutoEvents.slice(-6).map((e) => e.type === 'routine' ? `定时整理(${(e.actions || []).map((a) => a.type).join('+')})` : e.type).join('｜')] : []),
         '',
-        ...formatHeartStatus(cfg.root, { live: heartHooks.stats || {} }).split('\n').slice(0, 4),
-        '',
-      '可用工具：memory_candidate（记候选卡）/ memory_lesson（记工作教训候选，知识卡胚子）/ memory_candidates（列候选）· memory_journal（写小账本）· memory_collect（收料排队）/ memory_collect_list（看收料）· memory_evening_screen（晚间初筛）/ memory_emotional_peak（MEM-2：复核时给候选标/清情感峰值与一句为何要紧）/ memory_promote（早安转正）/ memory_demote_stale（降权区）/ memory_consolidation_log（巩固日志）· memory_recall（召回长期记忆）/ memory_mark_used（用到记账）· memory_pending_add（记挂念）/ memory_pending_list（看挂念账与状态）/ memory_pending_update（改挂念时机/状态/证据）/ memory_pending_remind（记挂念已提）/ memory_pending_close（挂念回写结果与证据）/ memory_pending_void（挂念作废）· memory_weights（刷新权重账本）/ memory_exempt_list（看豁免名单）/ memory_rebuild_index（重建索引）/ memory_backup（备份新库）· memory_config（配置面板）· memory_heart（常驻心跳：状态/走一拍/独处整理/试验说话/开关/静音/调参）· memory_recent_state（WM-1 近期状态：读/写/回退/历史）· memory_visual_card（MM-1 画面卡小试点：加/查/列/删，只存派生摘要与原图指针）',
-        `WM-1 近期状态层：${WM1_LOG_PATH}（整份快照只追加、旧快照可回退；3–8 行，带来源指针与有效期；只作语境提示，过期/未生效不注入；记忆核心工具 memory_recent_state 读写）`,
-        'MEM-2 情感峰值轻标记：候选卡可选 emotionalPeak（true/false）与 peakWhy（为何要紧，最多 120 字）；复核工具 memory_emotional_peak 标/清，只追加候选快照，不改原文、权重、到期、转正或召回；转正成锚点卡时保留 emotional_peak / peak_why 字段，仅作复核标签，不当事实证据。',
-        `MM-1 画面卡小试点：${PATHS.visualCardsDir}/<id>.json（只存场景摘要、氛围/人物标签与原图指针；原图不复制、不进默认召回；用 memory_visual_card 加/查/列/删，原图丢失/改变自动失效，删派生卡不删原图）`,
+        '可用工具：memory_status（看状态）/ memory_guide（读使用规约）/ memory_candidate（记候选卡）/ memory_lesson（记工作教训候选，知识卡胚子）/ memory_candidates（列候选）/ memory_journal（写小账本）/ memory_evening_screen（晚间初筛）/ memory_promote（转正）/ memory_demote_stale（降权区）/ memory_consolidation_log（巩固日志）/ memory_recall（召回长期记忆）/ memory_mark_used（用到记账）/ memory_pending_add（记挂念）/ memory_pending_list（看挂念账与状态）/ memory_pending_update（改挂念时机/状态/证据）/ memory_pending_remind（记挂念已提）/ memory_pending_close（挂念回写结果与证据）/ memory_pending_void（挂念作废）/ memory_weights（刷新权重账本）/ memory_exempt_list（看豁免名单）/ memory_rebuild_index（重建索引）/ memory_backup（备份新库）/ memory_config（配置面板）/ memory_activation_shadow（召回影子）/ memory_evidence_shadow（证据影子）/ memory_mode_auto（自动归属与共享策略）/ memory_auto_consolidate（手动催办自动固化）',
         `ACT-1 影子日志：${SHADOW_DIR}/YYYY-MM-DD.jsonl（只追加、只读；不改召回，用 memory_activation_shadow 看汇总）`,
         `REF-1 证据/拒答影子日志：${EVIDENCE_SHADOW_DIR}/YYYY-MM-DD.jsonl（只追加、只读；不改召回与回答；汇总脚本 scripts/evidence_shadow_report.mjs）`,
       ]
@@ -274,50 +245,16 @@ export function apply(ctx, config = {}) {
     output: OUTPUT,
     async execute(args) {
       try {
-        const rows = listCandidates(cfg.root, { day: args.day, status: args.status, limit: args.limit ?? 10 }).sort(peakFirstSort)
+        const rows = listCandidates(cfg.root, { day: args.day, status: args.status, limit: args.limit ?? 10 })
         if (rows.length === 0) return { text: '没有匹配的候选卡。' }
         const lines = rows.map((r) => {
           const bits = [r.weightHint ? `w${r.weightHint}` : 'w-', r.tone || '无语气', r.eventId]
           const hint = r.kindHint === 'knowledge' ? '｜知识卡胚子' : ''
-          const peak = r.emotionalPeak === true ? `｜★情感峰值：${shortTitle(r.peakWhy || '', 40)}` : ''
-          return `- [${r.status}] ${r.id}｜${shortTitle(r.title)}${hint}${peak}｜${bits.join('｜')}｜${r.createdAt}`
+          return `- [${r.status}] ${r.id}｜${shortTitle(r.title)}${hint}｜${bits.join('｜')}｜${r.createdAt}`
         })
         return { text: `候选卡 ${rows.length} 条（来自 ${cfg.root}）：\n` + lines.join('\n') }
       } catch (e) {
         return { text: `候选卡没读出来：${e.message}` }
-      }
-    },
-  }
-
-  // MEM-2（v0.34）情感峰值轻标记：只加一个复核标签，不做情绪打分或状态机。
-  const emotionalPeakTool = {
-    name: 'memory_emotional_peak',
-    description: 'MEM-2 情感峰值轻标记：晚间复核候选时，给一张待定候选卡标上/取消 emotional_peak（有/无），并写一句为何要紧（最多 120 字）。只追加候选快照；不改原文、权重、到期时间、转正结果或召回，也不替你做转正决定；有/无标签不是情绪打分，不能当事实证据。只在复核时用，不必每轮给情绪挂钩；过段时间发现标记没用就取消。',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        candidateId: { type: 'string', description: '待定候选卡 id，必填。' },
-        emotionalPeak: { type: 'boolean', description: 'true 标为情感峰值（默认），false 取消标记。' },
-        peakWhy: { type: 'string', description: '为何要紧，一句话，最多 120 字；标为 true 时必填。' },
-      },
-      required: ['candidateId'],
-    },
-    output: OUTPUT,
-    async execute(args = {}) {
-      try {
-        const r = markEmotionalPeak(cfg.root, {
-          candidateId: args.candidateId,
-          emotionalPeak: args.emotionalPeak !== false,
-          peakWhy: args.peakWhy,
-        })
-        if (!r.changed) return { text: `没有改动：候选 ${r.candidateId} 的情感峰值标记本来就是这样。` }
-        if (r.candidate.emotionalPeak === true) {
-          return { text: `已标情感峰值：${r.candidateId}｜${r.candidate.title}\n为何要紧：${r.candidate.peakWhy}\n（只追加了一条候选快照；原文、权重、召回都没动；转不转正仍由复核点头。）` }
-        }
-        return { text: `已取消情感峰值标记：${r.candidateId}｜${r.candidate.title}\n（只追加了一条候选快照；原文、权重、召回都没动。）` }
-      } catch (e) {
-        return { text: `情感峰值标记没记上：${e.message}` }
       }
     },
   }
@@ -409,56 +346,6 @@ export function apply(ctx, config = {}) {
     },
   }
 
-  const collectTool = {
-    name: 'memory_collect',
-    description: '收料排队：把外部收来的资料（文章/图片/笔记）先记成一条 queued，不直接混进长期记忆，等整理时再挑。',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        title: { type: 'string', description: '资料标题，必填。' },
-        source: { type: 'string', description: '来源路径或 URL，必填。' },
-        summary: { type: 'string', description: '一句话摘要。' },
-        kind: { type: 'string', description: 'article / image / note / other，默认 note。' },
-        clues: { type: 'string', description: '线索词，逗号分隔，最多 4 个。' },
-      },
-      required: ['title', 'source'],
-    },
-    output: OUTPUT,
-    async execute(args) {
-      try {
-        const r = addCollect(cfg.root, { title: args.title, source: args.source, summary: args.summary, kind: args.kind, clues: args.clues })
-        return { text: `已收入排队：${r.id}\n${r.record.title}\n文件：${cfg.root}\\${r.file.replaceAll('/', '\\')}` }
-      } catch (e) {
-        return { text: `收料没记上：${e.message}` }
-      }
-    },
-  }
-
-  const collectListTool = {
-    name: 'memory_collect_list',
-    description: '查看收料队列（默认只看 queued，按收料时间倒序），用来决定哪些值得整理进候选/长期库。',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        status: { type: 'string', description: 'queued / reviewed / archived / all，默认 queued。' },
-        limit: { type: 'integer', description: '最多列几条，默认 10，上限 50。' },
-      },
-    },
-    output: OUTPUT,
-    async execute(args) {
-      try {
-        const rows = listCollects(cfg.root, { status: args.status || 'queued', limit: args.limit ?? 10 })
-        if (rows.length === 0) return { text: '收料队列是空的。' }
-        const lines = rows.map((r) => `- [${r.status}/${r.kind || 'note'}] ${r.id}｜${shortTitle(r.title)}｜${r.source}｜${r.addedAt}`)
-        return { text: `收料 ${rows.length} 条：\n` + lines.join('\n') }
-      } catch (e) {
-        return { text: `收料没读出来：${e.message}` }
-      }
-    },
-  }
-
   const eveningScreenTool = {
     name: 'memory_evening_screen',
     description: '晚间初筛（说晚安/收工的时候调用）：翻当天小账本、把当天还在 candidate 的候选卡全部提名，返回原料清单供复核；若昨晚没收工、今早补做，传昨天日期 day=昨天（日志记 auto-fill）。不会自动转正。',
@@ -488,15 +375,13 @@ export function apply(ctx, config = {}) {
           lines.push(`当天候选 ${r.nominations.length} 条（全部提名）：`)
           for (const c of r.nominations) {
             const bits = [c.weightHint ? `w${c.weightHint}` : 'w-', c.tone || '无语气', c.eventId]
-            const peak = formatEmotionalPeak(c) ? `｜${formatEmotionalPeak(c)}` : ''
-            lines.push(`- ${c.id}｜${shortTitle(c.title)}｜${bits.join('｜')}${peak}`)
+            lines.push(`- ${c.id}｜${shortTitle(c.title)}｜${bits.join('｜')}`)
           }
         }
         if (r.carriedOver.length > 0) {
           lines.push(`历史上还没定的候选 ${r.carriedOver.length} 条（也一并带上，7 天没选中会降权）：`)
           for (const c of r.carriedOver.slice(0, 10)) {
-            const peak = formatEmotionalPeak(c) ? `｜${formatEmotionalPeak(c)}` : ''
-            lines.push(`- ${c.id}｜${shortTitle(c.title)}｜${c.createdAt}${peak}`)
+            lines.push(`- ${c.id}｜${shortTitle(c.title)}｜${c.createdAt}`)
           }
           if (r.carriedOver.length > 10) lines.push(`…还有 ${r.carriedOver.length - 10} 条`)
         }
@@ -1149,115 +1034,6 @@ export function apply(ctx, config = {}) {
     },
   }
 
-  const visualCardTool = {
-    name: 'memory_visual_card',
-    description: 'MM-1 画面记忆手工小试点（只存派生画面卡，不复制原图、不自动进召回、不改卡片权重）：卡片含场景摘要、氛围/人物/关键词标签、原图绝对路径与校验码；召回靠场景/情绪/人物入口。action=add（登记一张真实原图派生的画面卡，需 title/scene/originalPath，可给 capturedAt/moodTags/subjects/keywords/relatedCardIds/relatedConversation/validUntil/id）、search（按场景/情绪提问，返回对应卡与原图指针；没找到就明说没有，不编造）、list（列有效卡）、remove（删派生卡，不删原图）。原图不存在或校验不符时该卡自动失效清理；不要凭图未经确认推断敏感事实。',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        action: { type: 'string', enum: ['add', 'search', 'list', 'remove'], description: '默认 list。' },
-        id: { type: 'string', description: 'add 时可选；不给自动生成。' },
-        title: { type: 'string', description: 'add：画面卡短标题' },
-        originalPath: { type: 'string', description: 'add：原图绝对路径（只读校验，不复制）' },
-        scene: { type: 'string', description: 'add：2–3 句客观场景摘要' },
-        photographer: { type: 'string', description: 'add：谁拍的，默认用户' },
-        capturedAt: { type: 'string', description: 'add：拍摄时间 ISO（可空）' },
-        receivedAt: { type: 'string', description: 'add：收到时间 ISO（默认现在）' },
-        moodTags: { type: 'string', description: 'add：氛围标签，逗号分隔' },
-        subjects: { type: 'string', description: 'add：画面里的人和物，逗号分隔' },
-        keywords: { type: 'string', description: 'add：场景/情绪召回关键词，逗号分隔' },
-        relatedCardIds: { type: 'string', description: 'add：关联长期卡 id，逗号分隔' },
-        relatedConversation: { type: 'string', description: 'add：关联对话/事件指针' },
-        validUntil: { type: 'string', description: 'add：有效期 ISO（可空）' },
-        query: { type: 'string', description: 'search：场景/情绪/人物提问' },
-        topK: { type: 'integer', description: 'search：最多几张卡，默认 3' },
-      },
-    },
-    output: OUTPUT,
-    async execute(args = {}) {
-      try {
-        const action = args.action || 'list'
-        if (action === 'add') {
-          const c = addVisualCard(cfg.root, args)
-          return { text: `画面卡已收好（派生摘要，原图没复制）：${c.id}｜${c.title}\n原图：${c.originalPath}\nSHA256：${c.originalSha256}\n可用 memory_visual_card search 试着找它。` }
-        }
-        if (action === 'search') {
-          const r = searchVisualCards(cfg.root, args.query || '', { topK: args.topK || 3 })
-          const note = r.pruned ? `\n（原图丢失或已变的 ${r.pruned} 张派生卡已清理）` : ''
-          if (!r.hits.length) return { text: `画面卡里没找到对得上的卡，不编图；也没拿别的相似图凑数。${note}` }
-          return { text: `找到 ${r.hits.length} 张画面卡（派生摘要，点原图路径看原图）：\n${r.hits.map(formatVisualHit).join('\n\n')}${note}` }
-        }
-        if (action === 'list') {
-          const r = listVisualCards(cfg.root)
-          const note = `${r.pruned ? `；清理原图失效 ${r.pruned} 张` : ''}${r.expired ? `；过期未列 ${r.expired} 张` : ''}`
-          if (!r.cards.length) return { text: `画面卡里还没有有效卡片${note}。` }
-          return { text: `画面卡 ${r.cards.length} 张${note}：\n${r.cards.map((c) => `${c.id}｜${c.title}｜${c.originalPath}`).join('\n')}` }
-        }
-        if (action === 'remove') {
-          const r = removeVisualCard(cfg.root, args.id || '')
-          return { text: `已删派生画面卡 ${r.removed}；原图没动。` }
-        }
-        throw new Error('action 只能是 add / search / list / remove')
-      } catch (e) { return { text: '画面卡没办成：' + e.message } }
-    },
-  }
-
-  const recentStateTool = {
-    name: 'memory_recent_state',
-    description: 'WM-1 近期状态层（只作语境提示，不是事实依据）：3–8 行写「最近的你」——近况 / 有效计划 / 要紧挂念；每条带来源指针（sourceEventId 或 cardId 或 pendingId 至少一个）、sourceType（stated=用户亲口说的；inferred=我猜的·待确认，推断不能写成事实）和有效期 validUntil。过期或不冒用现在。action=read（默认，看当前有效条目）/ write（追加一份整份快照，需 items、reason；旧快照不删）/ rollback（提供 snapshotId，把旧快照内容作为新快照追加）/ history（看最近快照）。',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        action: { type: 'string', enum: ['read', 'write', 'rollback', 'history'], description: '默认 read。' },
-        items: {
-          type: 'array',
-          description: 'write 时的 3–8 行近期状态',
-          items: {
-            type: 'object',
-            properties: {
-              slot: { type: 'string', enum: ['recent', 'plans', 'pending'], description: '近况 / 有效计划 / 要紧挂念' },
-              text: { type: 'string', description: '一句话，不超过 80 字' },
-              sourceType: { type: 'string', enum: ['stated', 'inferred'], description: '用户说的 / 我猜的·待确认' },
-              sourceEventId: { type: 'string', description: '来源事件号（可空，但三种来源至少一个）' },
-              cardId: { type: 'string', description: '来源长期卡 id（写入时校验 active 卡存在）' },
-              pendingId: { type: 'string', description: '来源挂念 id（写入时校验存在）' },
-              validFrom: { type: 'string', description: '生效时间 ISO；不填默认现在' },
-              validUntil: { type: 'string', description: '有效期到何时 ISO（必填）' },
-            },
-            required: ['slot', 'text', 'sourceType', 'validUntil'],
-          },
-        },
-        reason: { type: 'string', description: '为什么更新/回退（留痕）' },
-        author: { type: 'string', description: '写入者，默认助手' },
-        snapshotId: { type: 'string', description: 'rollback 时要回到的快照 id' },
-        includeExpired: { type: 'boolean', description: 'read 时是否也列出过期/未生效条目（默认 false）' },
-        limit: { type: 'integer', description: 'history 最多几条，默认 10' },
-      },
-    },
-    output: OUTPUT,
-    async execute(args = {}) {
-      try {
-        const action = args.action || 'read'
-        const now = new Date()
-        if (action === 'read') return { text: formatRecentStateReport(cfg.root, { now, includeExpired: args.includeExpired === true }) }
-        if (action === 'history') return { text: formatRecentStateHistory(cfg.root, { limit: args.limit || 10 }) }
-        if (action === 'write') {
-          const w = writeRecentState(cfg.root, { items: args.items, reason: args.reason || '', author: args.author || '助手', now })
-          return { text: `已写入近期状态快照 ${w.snapshotId}（${w.snapshot.items.length} 行，当前有效 ${w.activeCount} 行；只追加，旧快照保留）\n` + formatRecentStateReport(cfg.root, { now }) }
-        }
-        if (action === 'rollback') {
-          const r = rollbackRecentState(cfg.root, { snapshotId: args.snapshotId, reason: args.reason || '', author: args.author || '助手', now })
-          return { text: `已追加回退快照 ${r.snapshotId}（内容回到 ${r.restoredFrom}；旧快照都还在）\n` + formatRecentStateReport(cfg.root, { now }) }
-        }
-        throw new Error('action 只能是 read / write / rollback / history')
-      } catch (e) {
-        return { text: '近期状态没办成：' + e.message }
-      }
-    },
-  }
-
   const getPluginService = (name) => {
     try { return typeof ctx.get === 'function' ? ctx.get(name) : undefined }
     catch { return undefined }
@@ -1385,32 +1161,12 @@ export function apply(ctx, config = {}) {
     },
   }
 
-  const heartTool = {
-    name: 'memory_heart',
-    description: '常驻心跳（Step 11 第一版，可选，默认关闭）：程序每 5 分钟走一拍（不调模型），沉默时只涨“念”并数“悬/攒”；他安静够久时用一个小模型独处写下“心里的天气”和想说的话（心声）；沉默够久、不在安静时段、次数/间隔都守规矩时，才叫醒主会话主动说一句很短的真心话；主动说过一次后等他回话，绝不连发。action：status（看内账）/ beat（手动走一拍）/ reflect（强制独处整理一次）/ speak（强制触发一次主动消息试验）/ enable / disable / snooze（静音，需 minutes）/ resume / set（调参数 key、value，如 tickMinutes、nianThreshold、maxSpeaksPerDay、idleReflectAfterMinutes、busyMode、provider、model）。',
-    parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        action: { type: 'string', enum: ['status', 'beat', 'reflect', 'speak', 'enable', 'disable', 'snooze', 'resume', 'set'], description: '默认 status。' },
-        minutes: { type: 'integer', description: 'snooze 时静音多少分钟（默认 120）。' },
-        key: { type: 'string', description: 'set 时的参数名。' },
-        value: { type: 'string', description: 'set 时的值（数字/布尔也按字符串传，如 "10" / "true"）。' },
-      },
-    },
-    output: OUTPUT,
-    async execute(args = {}) {
-      if (!heartHooks || typeof heartHooks.tool !== 'function') return { text: '常驻心跳未装配：' + (heartError || '未知原因') }
-      return { text: await heartHooks.tool(args || {}) }
-    },
-  }
-
   for (const tool of [
-    statusTool, guideTool, candidateTool, lessonTool, candidatesTool, emotionalPeakTool, journalTool, collectTool, collectListTool,
+    statusTool, guideTool, candidateTool, lessonTool, candidatesTool, journalTool,
     eveningScreenTool, promoteTool, demoteTool, consolidationLogTool, recallTool, markUsedTool,
     pendingAddTool, pendingListTool, pendingCloseTool, pendingUpdateTool, pendingRemindTool, pendingVoidTool,
     weightsTool, exemptListTool, rebuildIndexTool, backupTool,
-    configTool, shadowTool, recentStateTool, visualCardTool, heartTool,
+    configTool, shadowTool,
     modeAutoTool, autoConsolidateTool,
   ]) {
     ctx.tools.register(tool)

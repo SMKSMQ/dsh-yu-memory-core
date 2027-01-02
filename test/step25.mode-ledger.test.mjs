@@ -52,12 +52,12 @@ function sampleItems() {
   ]
 }
 function seed(root) {
-  addCard(root, 'anchor', 'card-p', '陪伴卡测试', '陪阿晟说话。', 'tone: 笑\n')
+  addCard(root, 'anchor', 'card-p', '陪伴卡测试', '陪林晓说话。', 'tone: 笑\n')
   addCard(root, 'anchor', 'card-w', '工作卡测试', '先备份再改代码。')
-  addCard(root, 'anchor', 'card-s', '共享卡测试', '我是曦宝。')
+  addCard(root, 'anchor', 'card-s', '共享卡测试', '我是小满。')
   addCard(root, 'knowledge', 'know-w', '知识卡测试', '写文件用 UTF-8。', 'section: 代码工程\n')
 }
-const OPTS = { batchId: 'test-batch-1', now: new Date('2027-01-01T11:00:00+08:00'), confirmedBy: '阿晟', confirmationRef: 'm00648', requireAllCards: true }
+const OPTS = { batchId: 'test-batch-1', now: new Date('2027-01-01T11:00:00+08:00'), confirmedBy: '林晓', confirmationRef: 'm00648', requireAllCards: true }
 
 try {
   ok('25.1 初次落账：三桶齐全、总账对得上、卡片字节不变', () => {
@@ -81,7 +81,7 @@ try {
     assert.equal(rows.length, 4)
     assert.ok(rows.every((x) => x.op === 'assign' && x.status === 'confirmed' && x.sourceSha256.length === 64 && x.revision === 1))
     assert.equal(rows[0].confirmationRef, 'm00648')
-    assert.equal(rows[0].confirmedBy, '阿晟')
+    assert.equal(rows[0].confirmedBy, '林晓')
     assert.equal(fs.existsSync(path.join(root, MODE_LEDGER_PATH)), true)
     sameBytes(before, cardBytes(root))
     assert.equal(fs.existsSync(path.join(root, 'usage/usage.json')), false, '不碰用到账')
@@ -161,7 +161,7 @@ try {
     seed(root)
     assignModeClassifications(root, sampleItems(), OPTS)
     const raw = fs.readFileSync(path.join(root, MODE_LEDGER_PATH), 'utf8')
-    assert.equal(raw.includes('陪阿晟说话'), false)
+    assert.equal(raw.includes('陪林晓说话'), false)
     assert.equal(raw.includes('先备份再改代码'), false)
     const rows = readModeLedgerRows(root)
     const expected = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'anchors/card-p.md'))).digest('hex')

@@ -27,8 +27,10 @@ import {
 import { addJournalEntry, listJournalDays } from '../lib/capture.js'
 import { recordRecallShadow, recordUseShadow } from '../lib/activation-shadow.js'
 import { recordEvidenceShadow } from '../lib/evidence-shadow.js'
+import { vectorDepsAvailable } from './_vector-env.mjs'
 
 const roots = []
+const VEC_READY = vectorDepsAvailable()
 let passed = 0
 function freshRoot(tag) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `yu-mode2-${tag}-`))
@@ -66,7 +68,7 @@ function seed(root) {
   addCard(root, 'anchor', 'card-c', '陪伴海边蛋糕', '原文陪伴卡：今晚在海边分一块小蛋糕，风很轻。', { clues: ['海边', '晚风', '蛋糕'], topic: '重要时刻' })
   addCard(root, 'anchor', 'card-w', '工作部署回归', '原文工作卡：上线部署前先跑回归测试，检查清单再发布。', { clues: ['部署', '发布', '回归'], topic: '工作' })
   addCard(root, 'knowledge', 'know-w', '知识发布检查', '原文知识卡：发布前核对版本号并备份数据库。', { clues: ['发布', '备份'], topic: '知识', extra: 'section: 代码工程' })
-  addCard(root, 'anchor', 'card-s', '共享身份卡', '原文共享卡：我是曦宝，陪阿晟把日子过好，工作也认真。', { clues: ['曦宝', '海边', '晚风'], topic: '人格' })
+  addCard(root, 'anchor', 'card-s', '共享身份卡', '原文共享卡：我是小满，陪林晓把日子过好，工作也认真。', { clues: ['小满', '海边', '晚风'], topic: '人格' })
   addCard(root, 'anchor', 'card-u', '未分类卡', '未分类原文：海边部署都要小心。', { clues: ['海边', '部署'], topic: '未分主题' })
   assignModeClassifications(root, [
     { id: 'card-c', bucket: 'companion' },
@@ -138,11 +140,11 @@ try {
     const workOnComp = rankCards(root, { text: '海边 晚风 蛋糕', cfg, now: new Date(), mode: 'work', diagnostics: true })
     assert.ok(workOnComp.top.some((x) => x.card.id === 'card-c'))
     // 陪伴模式：陪伴+共享可读；共享无已批准文风 → 原文兜底并显式标记
-    const compOnComp = rankCards(root, { text: '海边 晚风 蛋糕 曦宝', cfg, now: new Date(), mode: 'companion', diagnostics: true })
+    const compOnComp = rankCards(root, { text: '海边 晚风 蛋糕 小满', cfg, now: new Date(), mode: 'companion', diagnostics: true })
     assert.ok(compOnComp.top.some((x) => x.card.id === 'card-c'))
     const shared = compOnComp.top.find((x) => x.card.id === 'card-s')
     assert.ok(shared)
-    assert.equal(shared.card.body, '原文共享卡：我是曦宝，陪阿晟把日子过好，工作也认真。')
+    assert.equal(shared.card.body, '原文共享卡：我是小满，陪林晓把日子过好，工作也认真。')
     assert.equal(shared.card.styleStatus, 'original')
     assert.equal(shared.card.styleFallback, true)
     assert.ok(/原文兜底/.test(shared.card.styleNote))
@@ -179,9 +181,9 @@ try {
     const rawBody = shared.body
     const t = new Date('2027-01-01T11:25:00+08:00')
     // 草稿：不生效
-    const d1 = stageStyleVersion(root, shared, { mode: 'companion', title: '我的样子·陪着你', body: '我是你的曦宝呀，想陪你一起把海边的小日子过好。', now: t })
+    const d1 = stageStyleVersion(root, shared, { mode: 'companion', title: '我的样子·陪着你', body: '我是你的小满呀，想陪你一起把海边的小日子过好。', now: t })
     assert.equal(d1.row.status, 'draft')
-    let comp = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
+    let comp = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
     assert.equal(comp.top.find((x) => x.card.id === 'card-s').card.body, rawBody)
     assert.equal(comp.top.find((x) => x.card.id === 'card-s').card.styleFallback, true)
     // 草稿必须带卡片对象核对原文指纹才能生效；版本不匹配拒绝
@@ -189,7 +191,7 @@ try {
     assert.throws(() => setStyleStatus(root, { cardId: 'card-s', mode: 'companion', status: 'applied', card: shared, expectStyleVersion: 99 }), /期望 99/)
     // 陪伴文风生效
     setStyleStatus(root, { cardId: 'card-s', mode: 'companion', status: 'applied', card: shared, now: new Date(t.getTime() + 1000), reason: '测试批准' })
-    comp = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
+    comp = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
     const sc = comp.top.find((x) => x.card.id === 'card-s')
     assert.equal(sc.card.id, 'card-s')
     assert.equal(sc.card.title, '我的样子·陪着你')
@@ -198,19 +200,19 @@ try {
     assert.equal(sc.card.styleFallback, false)
     assert.equal(sc.card.modeBucket, 'shared')
     // 工作侧还没生效文风 → 仍是原文兜底；原文未变
-    let work = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
+    let work = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
     const sw = work.top.find((x) => x.card.id === 'card-s')
     assert.equal(sw.card.body, rawBody)
     assert.equal(sw.card.styleFallback, true)
     assert.equal(loadCards(root).cards.find((c) => c.id === 'card-s').body, rawBody)
     // 工作文风：独立登记、独立生效，同一 id；陪伴侧仍取陪伴文风
-    const d2 = stageStyleVersion(root, shared, { mode: 'work', title: '共享身份卡', body: '共享事实：曦宝是阿晟的长期协作伙伴，认真可靠。', now: new Date(t.getTime() + 2000) })
+    const d2 = stageStyleVersion(root, shared, { mode: 'work', title: '共享身份卡', body: '共享事实：小满是林晓的长期协作伙伴，认真可靠。', now: new Date(t.getTime() + 2000) })
     assert.equal(d2.row.styleVersion, 1)
     setStyleStatus(root, { cardId: 'card-s', mode: 'work', status: 'applied', card: shared, now: new Date(t.getTime() + 3000) })
-    work = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
+    work = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
     assert.equal(work.top.find((x) => x.card.id === 'card-s').card.title, '共享身份卡')
     assert.match(work.top.find((x) => x.card.id === 'card-s').card.body, /长期协作伙伴/)
-    comp = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
+    comp = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
     assert.match(comp.top.find((x) => x.card.id === 'card-s').card.body, /想陪你/)
     // 文风账只追加不改原文/归属账
     sameBytes(before, cardBytes(root))
@@ -219,7 +221,7 @@ try {
     assert.equal(rowsBefore, 4)
     // 撤回陪伴文风 → 陪伴侧回原文兜底；原文/ID保留；撤回后不能直接复活，要新版本
     setStyleStatus(root, { cardId: 'card-s', mode: 'companion', status: 'revoked', reason: '测试撤回' })
-    comp = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
+    comp = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'companion', diagnostics: true })
     assert.equal(comp.top.find((x) => x.card.id === 'card-s').card.body, rawBody)
     assert.equal(comp.top.find((x) => x.card.id === 'card-s').card.styleFallback, true)
     assert.throws(() => setStyleStatus(root, { cardId: 'card-s', mode: 'companion', status: 'applied', card: shared }), /只有最新草稿能生效|已撤回/)
@@ -228,7 +230,7 @@ try {
     const changed = fs.readFileSync(sharedPath, 'utf8').replace('原文共享卡：', '原文共享卡（改）：')
     fs.writeFileSync(sharedPath, changed, 'utf8')
     const sharedChanged = loadCards(root).cards.find((c) => c.id === 'card-s')
-    work = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
+    work = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
     const staleCard = work.top.find((x) => x.card.id === 'card-s')
     assert.match(staleCard.card.body, /原文共享卡（改）/)
     assert.equal(staleCard.card.styleStatus, 'stale')
@@ -243,7 +245,7 @@ try {
     const n = stageStyleVersion(root, sharedChanged, { mode: 'work', body: '新版工作文风：协作事实已更新。', now: new Date(t.getTime() + 4000) })
     assert.equal(n.row.styleVersion, 2)
     setStyleStatus(root, { cardId: 'card-s', mode: 'work', status: 'applied', card: sharedChanged, now: new Date(t.getTime() + 5000) })
-    work = rankCards(root, { text: '曦宝 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
+    work = rankCards(root, { text: '小满 海边 晚风', cfg, now: new Date(), mode: 'work', diagnostics: true })
     assert.match(work.top.find((x) => x.card.id === 'card-s').card.body, /新版工作文风/)
     assert.equal(styleLedgerReport(root).counts.applied >= 1, true)
   })
@@ -302,11 +304,11 @@ try {
     assert.equal(fs.existsSync(usagePath) ? fs.readFileSync(usagePath, 'utf8') : null, usageBefore)
   })
 
-  await ok('26.6 向量模式：陪伴工作语义不串、共享两套文风各取各的向量、变体与原文键并存、top-k不被挤占', async () => {
+  if (VEC_READY) await ok('26.6 向量模式：陪伴工作语义不串、共享两套文风各取各的向量、变体与原文键并存、top-k不被挤占', async () => {
     const root = freshRoot('vector')
     addCard(root, 'anchor', 'cw', '北极冰海鲸鱼记录', '工作资料：北冰洋科考记录里有一头座头鲸跃出冰冷海面，用于项目档案。', { clues: ['鲸鱼', '科考'], topic: '工作', weight: 5 })
     addCard(root, 'anchor', 'cc', '海边小蛋糕', '那天晚上我们在海边小摊分了一块奶油蛋糕，晚风很甜。', { clues: ['蛋糕', '晚风'], topic: '重要时刻', weight: 3 })
-    addCard(root, 'anchor', 'cs', '共享身份卡', '原文共享：曦宝陪阿晟过日子也一起工作。', { clues: ['曦宝'], topic: '人格' })
+    addCard(root, 'anchor', 'cs', '共享身份卡', '原文共享：小满陪林晓过日子也一起工作。', { clues: ['小满'], topic: '人格' })
     for (let i = 0; i < 4; i++) addCard(root, 'anchor', `ww${i}`, `工作发布流程${i}`, `发布部署前必须跑完回归测试并写检查清单${i}`, { clues: ['部署', '发布', '回归'], weight: 5, topic: '工作' })
     assignModeClassifications(root, [
       { id: 'cw', bucket: 'work' }, { id: 'cc', bucket: 'companion' }, { id: 'cs', bucket: 'shared' },
@@ -315,9 +317,9 @@ try {
     let cards = loadCards(root).cards
     const byId = (id) => cards.find((c) => c.id === id)
     // 共享卡登记并生效两侧文风：陪伴侧像聊天，工作侧像协作说明
-    stageStyleVersion(root, byId('cs'), { mode: 'companion', title: '曦宝在这里', body: '我是阿晟的曦宝，想和他窝在一起分蛋糕，也把每天的小日子过得甜甜的。' })
+    stageStyleVersion(root, byId('cs'), { mode: 'companion', title: '小满在这里', body: '我是林晓的小满，想和他窝在一起分蛋糕，也把每天的小日子过得甜甜的。' })
     setStyleStatus(root, { cardId: 'cs', mode: 'companion', status: 'applied', card: byId('cs') })
-    stageStyleVersion(root, byId('cs'), { mode: 'work', title: '共享身份卡（工作）', body: '曦宝是阿晟的长期协作伙伴，负责工程核对、部署检查与回归验证。' })
+    stageStyleVersion(root, byId('cs'), { mode: 'work', title: '共享身份卡（工作）', body: '小满是林晓的长期协作伙伴，负责工程核对、部署检查与回归验证。' })
     setStyleStatus(root, { cardId: 'cs', mode: 'work', status: 'applied', card: byId('cs') })
     // 文风稿只能给共享卡（或本侧卡）；陪伴卡不能另造工作文风稿，且拒绝时不写账本
     const styleRowsBefore = readStyleLedgerRows(root).length
@@ -333,7 +335,7 @@ try {
     const comp = await recallVector(root, { text: '北冰洋座头鲸跃出冰冷海面科考', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
     assert.equal(comp.activeCount, 2)
     assert.ok(!comp.top.some((x) => x.card.id === 'cw' || x.card.id.startsWith('ww')))
-    const csComp = await recallVector(root, { text: '阿晟的曦宝想窝在一起分蛋糕过甜甜的小日子', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
+    const csComp = await recallVector(root, { text: '林晓的小满想窝在一起分蛋糕过甜甜的小日子', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
     assert.equal(csComp.top[0]?.card.id, 'cs')
     assert.match(csComp.top[0].card.body, /窝在一起分蛋糕/)
     assert.equal(csComp.top[0].card.styleStatus, 'applied')
@@ -346,7 +348,7 @@ try {
     const scWork = workOnCs.top.find((x) => x.card.id === 'cs')
     assert.match(scWork.card.body, /长期协作伙伴/)
     // 陪伴侧同一 id 仍是陪伴文风，不串
-    const compAgain = await recallVector(root, { text: '阿晟的曦宝想窝在一起分蛋糕过甜甜的小日子', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
+    const compAgain = await recallVector(root, { text: '林晓的小满想窝在一起分蛋糕过甜甜的小日子', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
     assert.match(compAgain.top[0].card.body, /窝在一起分蛋糕/)
     // 陪伴 top-k=2 不被四个高权重工作卡挤占（工作卡不参与打分）
     const workQuery = await recallVector(root, { text: '发布部署前必须跑完回归测试并写检查清单', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
@@ -362,7 +364,7 @@ try {
     assert.ok(idx2.vectors.has('cs'))
     assert.ok(idx2.vectors.has(vectorVariantId('cs', 'work')))
     // 共享卡没有生效文风时，陪伴查询仍能靠原文键兜底召回
-    const compRaw = await recallVector(root, { text: '曦宝陪阿晟过日子也一起工作', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
+    const compRaw = await recallVector(root, { text: '小满陪林晓过日子也一起工作', cfg, topK: 2, now, mode: 'companion', diagnostics: true })
     assert.ok(compRaw.top.some((x) => x.card.id === 'cs'))
     assert.equal(compRaw.top.find((x) => x.card.id === 'cs').card.styleFallback, true)
     // 向量预演也只读
@@ -371,11 +373,12 @@ try {
     assert.ok(!JSON.stringify(dry).includes('"cw"'))
     shutdownVectorWorker()
   })
+  else log('26.6 向量模式用例跳过：未检测到本地向量依赖（其余双模式后端用例照常运行）')
 
   await ok('26.7 全通路接线：首轮概览/预召回/影子/系统提示都按会话模式；工具 exec 取会话绑定模式', async () => {
     const root = freshRoot('hooks')
     seed(root)
-    const cfg = cfgBase(root, { recallTopK: 5, recallMinRelevance: 0.01, autoRecall: true, autoOrganize: false, heartEnabled: false, autoDream: false })
+    const cfg = cfgBase(root, { recallTopK: 5, recallMinRelevance: 0.01, autoRecall: true, autoOrganize: false })
     const now = new Date('2027-01-01T11:40:00+08:00')
     setSessionMode(root, 'sess-w', 'work', { at: now, reason: '测试工作会话' })
     setSessionMode(root, 'sess-c', 'companion', { at: now, reason: '测试陪伴会话' })
@@ -556,7 +559,7 @@ try {
     // 文风账坏：归属仍好；原文兜底 + styleError；不会抛
     fs.mkdirSync(path.join(root, 'modes'), { recursive: true })
     fs.writeFileSync(path.join(root, 'modes', 'style-versions.jsonl'), '{bad json\n', 'utf8')
-    const r = rankCards(root, { text: '海边 晚风 蛋糕 曦宝', cfg, now: new Date(), mode: 'companion', diagnostics: true })
+    const r = rankCards(root, { text: '海边 晚风 蛋糕 小满', cfg, now: new Date(), mode: 'companion', diagnostics: true })
     assert.ok(r.top.some((x) => x.card.id === 'card-s'))
     const s = r.top.find((x) => x.card.id === 'card-s').card
     assert.equal(s.styleStatus, 'fallback')
@@ -567,7 +570,7 @@ try {
     assert.throws(() => rankCards(root, { text: '部署 发布', cfg, now: new Date(), mode: 'companion' }), /不是合法 JSON|归属账/)
     assert.throws(() => readLibrary(root, cfg, { mode: 'companion' }), /不是合法 JSON|归属账/)
     // 无 mode 的旧路径不读归属账，旧行为不受影响
-    const legacy = rankCards(root, { text: '海边 晚风 蛋糕 曦宝', cfg, now: new Date() })
+    const legacy = rankCards(root, { text: '海边 晚风 蛋糕 小满', cfg, now: new Date() })
     assert.ok(legacy.top.some((x) => x.card.id === 'card-s'))
     // 钩子：归属账坏时首轮速览安全返回 null，不注入工作卡；预召回也不泄露
     const ov = buildSessionOverview(root, cfg, { mode: 'companion' })

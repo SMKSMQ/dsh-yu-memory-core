@@ -222,7 +222,7 @@ await okAsync('工具层：注册巩固工具，并按「记候选 → 初筛 �
     mod.apply(ctx, { root })
     const names = [...tools.keys()]
     for (const need of [
-      'memory_candidate', 'memory_candidates', 'memory_collect', 'memory_collect_list',
+      'memory_candidate', 'memory_candidates',
       'memory_consolidation_log', 'memory_demote_stale', 'memory_evening_screen',
       'memory_journal', 'memory_promote', 'memory_status',
     ]) {

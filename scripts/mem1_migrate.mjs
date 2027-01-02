@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // MEM-1 最小元数据迁移（旁挂只增账本 meta/cards.jsonl）。
 // 默认只读演练（dry-run），不写任何文件；加 --apply 才写入，且可重复跑（幂等）。
-// 本轮只在临时库/副本演练：对真实数据根（默认 D:\yu-memory-beta）--apply 直接拒绝，防止误写真库。
+// 本轮只在临时库/副本演练：对默认数据根（~/yu-memory）--apply 直接拒绝，防止误写真库。
 // 用法：
 //   node scripts/mem1_migrate.mjs --root <临时库路径>
 //   node scripts/mem1_migrate.mjs --root <临时库路径> --apply
 //   node scripts/mem1_migrate.mjs --root <临时库路径> --apply --json
 import path from 'node:path'
+import os from 'node:os'
 import { bootstrapMemMeta, MEM_META_PATH } from '../lib/mem-meta.js'
 
-const REAL_ROOT = path.resolve('E:/yu-memory')
+const REAL_ROOT = path.resolve(process.env.YU_MEMORY_ROOT || path.join(os.homedir(), 'yu-memory'))
 const args = process.argv.slice(2)
 let root = null
 let apply = false
@@ -24,7 +25,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--help' || a === '-h') {
     console.log('用法：node scripts/mem1_migrate.mjs --root <临时库路径> [--apply] [--json]')
     console.log('默认只读演练；--apply 写入 meta/cards.jsonl（仅新增），可重复跑。')
-    console.log('本轮 MEM-1 只做临时库演练，--apply 对真实库 D:\\yu-memory-beta 默认拒绝。')
+    console.log('本轮 MEM-1 只做临时库演练，--apply 对默认数据根默认拒绝。')
     process.exit(0)
   } else {
     console.error(`未知参数：${a}（--help 看用法）`)

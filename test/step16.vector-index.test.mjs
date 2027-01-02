@@ -6,6 +6,12 @@ import path from 'node:path'
 import { ensureRoot } from '../lib/boundary.js'
 import { ensureVectorIndex, recallSmart, recallVector, shutdownVectorWorker, vectorEmbedText, resolveVectorPaths } from '../lib/vector-index.js'
 import { dryRunRecall } from '../lib/studio.js'
+import { vectorDepsAvailable } from './_vector-env.mjs'
+
+if (!vectorDepsAvailable()) {
+  console.log('\n  - step16 向量索引测试跳过：未检测到本地向量模型/Python 依赖（numpy、onnxruntime、tokenizers）。默认关键词召回不受影响。')
+  process.exit(0)
+}
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yu-vector-'))
 ensureRoot(root)

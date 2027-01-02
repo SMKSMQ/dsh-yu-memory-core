@@ -52,7 +52,7 @@ await ok('32.1 正文账本：记录校验、字段与坏/未标行计数', () =
   assert.throws(() => recordConversationTurn(root, { sessionId: 's1', mode: 'other', userText: 'a', assistantText: 'b' }), /模式/)
   assert.throws(() => recordConversationTurn(root, { sessionId: 's1', mode: 'companion', userText: '  ', assistantText: 'b' }), /用户正文/)
   assert.throws(() => recordConversationTurn(root, { sessionId: 's1', mode: 'companion', userText: 'a', assistantText: '' }), /助手正文/)
-  const row = recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 2, at: '2027-01-02T10:00:00+08:00', userText: '你好呀', assistantText: '在呢，阿晟', userSeqs: [5], assistantSeq: 8, turnEndReason: 'completed' })
+  const row = recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 2, at: '2027-01-02T10:00:00+08:00', userText: '你好呀', assistantText: '在呢，林晓', userSeqs: [5], assistantSeq: 8, turnEndReason: 'completed' })
   assert.equal(row.type, 'corpus_turn')
   assert.equal(row.id, 's1:2:5:8')
   assert.equal(row.version, 1)
@@ -88,7 +88,7 @@ await ok('32.2 钩子采集：只收真实用户+模型正文、完整回合、�
   fire('session/event', sc, userMsg(3, '【记忆核心 · 自动召回】卡片卡卡', 'recall'))
   fire('session/event', sc, userMsg(4, '想你'))
   fire('session/event', sc, assistantMsg(5, [{ type: 'reasoning', text: '盘算' }, { type: 'text', text: '在呢，' }]))
-  fire('session/event', sc, assistantMsg(6, [{ type: 'text', text: '在呢，阿晟。' }, { type: 'text', text: '正想着你。' }]))
+  fire('session/event', sc, assistantMsg(6, [{ type: 'text', text: '在呢，林晓。' }, { type: 'text', text: '正想着你。' }]))
   fire('session/event', sc, { type: 'turn/end', seq: 7, data: { turn: 4, reason: { kind: 'completed' } } })
   // 工作会话
   const sw = mainSession('s-work')
@@ -129,7 +129,7 @@ await ok('32.2 钩子采集：只收真实用户+模型正文、完整回合、�
   assert.equal(c.mode, 'companion')
   assert.equal(c.turn, 4)
   assert.equal(c.userText, '在干嘛\n\n想你')
-  assert.equal(c.assistantText, '在呢，阿晟。\n正想着你。')
+  assert.equal(c.assistantText, '在呢，林晓。\n正想着你。')
   assert.deepEqual(c.userSeqs, [2, 4])
   assert.equal(c.assistantSeq, 6)
   assert.equal(c.at, now.toISOString())
@@ -165,7 +165,7 @@ await ok('32.3 采集 fail-closed：模式账本读坏时不猜 companion、不�
 
 await ok('32.4 语料导出：正文按模式进 corpus 与 manifest；未标/坏行排除并计数', () => {
   const root = freshRoot('export')
-  recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 1, at: '2027-01-02T09:00:00+08:00', userText: '早呀', assistantText: '早呀阿晟', userSeqs: [1], assistantSeq: 2 })
+  recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 1, at: '2027-01-02T09:00:00+08:00', userText: '早呀', assistantText: '早呀林晓', userSeqs: [1], assistantSeq: 2 })
   recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 2, at: '2027-01-02T09:01:00+08:00', userText: '今天做什么', assistantText: '陪你呀', userSeqs: [3], assistantSeq: 4 })
   recordConversationTurn(root, { sessionId: 's2', mode: 'work', turn: 1, at: '2027-01-02T09:02:00+08:00', userText: '看报告', assistantText: '结论如下。', userSeqs: [1], assistantSeq: 2 })
   appendJsonl(root, CONVERSATION_TURNS_PATH, { version: 1, type: 'corpus_turn', sessionId: 'old', turn: 1, userText: '未标', assistantText: '未标答' })
@@ -203,7 +203,7 @@ await ok('32.5 试用观察：泄漏核对、甩论据提醒、按日期窗过�
   appendJsonl(root, 'modes/attribution.jsonl', { version: 1, op: 'assign', cardId: 'w1', bucket: 'work', batchId: 'b1', at: '2027-01-02T08:00:02+08:00' })
   // 陪伴正文：列点式（提醒）；工作正文：列点式（不提醒）
   recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 1, at: '2027-01-02T09:00:00+08:00', userText: '怎么办呀', assistantText: '第一，先别急；第二，先吃饭。\n- 一\n- 二', userSeqs: [1], assistantSeq: 2 })
-  recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 2, at: '2027-01-02T09:10:00+08:00', userText: '想你了', assistantText: '我也想你，阿晟。', userSeqs: [3], assistantSeq: 4 })
+  recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 2, at: '2027-01-02T09:10:00+08:00', userText: '想你了', assistantText: '我也想你，林晓。', userSeqs: [3], assistantSeq: 4 })
   recordConversationTurn(root, { sessionId: 's2', mode: 'work', turn: 1, at: '2027-01-02T09:20:00+08:00', userText: '给结论', assistantText: '结论如下：\n1. 已完成\n2. 待复核', userSeqs: [1], assistantSeq: 2 })
   recordConversationTurn(root, { sessionId: 's1', mode: 'companion', turn: 3, at: '2027-01-01T23:59:00+08:00', userText: '昨天', assistantText: '昨天的话', userSeqs: [5], assistantSeq: 6 })
   // 影子事件（含陪伴模式注入工作卡/未归属卡的泄漏嫌疑）

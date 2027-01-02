@@ -2,9 +2,10 @@
 // 只读取长期卡、候选、用到账与 MEM-1 旁挂，不写数据根任何文件。
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { loadCards } from '../lib/retrieve.js'
 
-const root = path.resolve(process.argv[2] || 'E:/yu-memory')
+const root = path.resolve(process.argv[2] || process.env.YU_MEMORY_ROOT || path.join(os.homedir(), 'yu-memory'))
 const { cards } = loadCards(root)
 
 const norm = s => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase()

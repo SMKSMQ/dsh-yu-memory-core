@@ -1,10 +1,29 @@
 {
   "name": "dsh-yu-memory-core",
-  "version": "0.35.0",
-  "private": true,
+  "version": "0.36.0",
+  "private": false,
   "license": "MIT",
   "type": "module",
-  "description": "记忆核心：挂载在 DeepSeek Harness 上的本地长期记忆插件（公开内测）。含候选/小账本/收料、长期锚点与知识卡、关键词与本地向量召回、缺口修正、挂念计划、近期状态、只记录不改行为的影子层、情感峰值轻标记、画面卡手工试点、旧卡维护与备份恢复。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SMKSMQ/dsh-yu-memory-core.git"
+  },
+  "homepage": "https://github.com/SMKSMQ/dsh-yu-memory-core#readme",
+  "bugs": {
+    "url": "https://github.com/SMKSMQ/dsh-yu-memory-core/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "memory",
+    "long-term-memory",
+    "local-first"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "description": "记忆核心：挂载在 DeepSeek Harness 上的本地长期记忆插件。含候选与小账本、长期锚点与知识卡、关键词与本地向量召回、挂念计划、双模式归属与文风、授权共享自动归属、沉默超时自动固化、只读影子观察、旧卡维护与备份恢复。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -15,7 +34,6 @@
     "index.js",
     "client.js",
     "lib",
-    "daemon",
     "scripts",
     "models/bge-small-zh-v1.5",
     "docs/给AI的记忆核心使用规约.md",
@@ -40,6 +58,7 @@
     }
   },
   "scripts": {
-    "test": "node test/step1.test.mjs && node test/step2.test.mjs && node test/step3.test.mjs && node test/step4.test.mjs && node test/step5.test.mjs && node test/step6.test.mjs && node test/step7.test.mjs && node test/step8.test.mjs && node test/step9.test.mjs && node test/step10.test.mjs && node test/step11.heart.test.mjs && node test/step12.recovery.test.mjs && node test/step13.worklesson.test.mjs && node test/step14.heart-daemon.test.mjs && node test/step15.cardmaintenance.test.mjs && node test/step16.vector-index.test.mjs && node test/step17.recall-gaps.test.mjs && node test/step18.activation-shadow.test.mjs && node test/step19.evidence-shadow.test.mjs && node test/step20.mem-meta.test.mjs && node test/step21.pm1.test.mjs && node test/step22.wm1.test.mjs && node test/step23.mem2.test.mjs && node test/step24.mm1.test.mjs && node test/step25.mode-ledger.test.mjs && node test/step26.mode-backend.test.mjs && node test/step27.mode-ui-api.test.mjs && node test/step28.style-factcheck.test.mjs && node test/step29.companion-style.test.mjs && node test/step30.note-style.test.mjs && node test/step31.journal-retention.test.mjs && node test/step32.mode-turns.test.mjs && node test/step33.mode-auto.test.mjs && node test/step34.auto-consolidate.test.mjs"
+    "test": "node test/step1.test.mjs && node test/step2.test.mjs && node test/step3.test.mjs && node test/step4.test.mjs && node test/step5.test.mjs && node test/step6.test.mjs && node test/step7.test.mjs && node test/step8.test.mjs && node test/step9.test.mjs && node test/step10.test.mjs && node test/step12.recovery.test.mjs && node test/step13.worklesson.test.mjs && node test/step15.cardmaintenance.test.mjs && node test/step16.vector-index.test.mjs && node test/step17.recall-gaps.test.mjs && node test/step18.activation-shadow.test.mjs && node test/step19.evidence-shadow.test.mjs && node test/step20.mem-meta.test.mjs && node test/step21.pm1.test.mjs && node test/step25.mode-ledger.test.mjs && node test/step26.mode-backend.test.mjs && node test/step27.mode-ui-api.test.mjs && node test/step28.style-factcheck.test.mjs && node test/step29.companion-style.test.mjs && node test/step30.note-style.test.mjs && node test/step31.journal-retention.test.mjs && node test/step32.mode-turns.test.mjs && node test/step33.mode-auto.test.mjs && node test/step34.auto-consolidate.test.mjs",
+    "test:full": "npm test"
   }
 }

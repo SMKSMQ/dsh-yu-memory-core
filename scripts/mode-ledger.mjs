@@ -2,7 +2,7 @@
 // 用法：
 //   node scripts/mode-ledger.mjs report --root <数据根>
 //   node scripts/mode-ledger.mjs apply --root <数据根> --draft <分类草案.json> --batch-id <批次id>
-//        [--confirmed-by 阿晟] [--confirmed-ref m00648] [--require-all]
+//        [--confirmed-by 用户] [--confirmed-ref <source-id>] [--require-all]
 //   node scripts/mode-ledger.mjs revoke-batch --root <数据根> --batch-id <批次id> [--reason ..]
 //   node scripts/mode-ledger.mjs clear --root <数据根> [--reason ..]
 // 只写 modes/attribution.jsonl；不修改卡片原文、权重、索引或任何其它账本。
@@ -53,10 +53,10 @@ try {
     }))
     const res = assignModeClassifications(root, items, {
       batchId: need(opts['batch-id'], 'batch-id'),
-      confirmedBy: opts['confirmed-by'] || '阿晟',
+      confirmedBy: opts['confirmed-by'] || '用户',
       confirmationRef: opts['confirmed-ref'] || null,
-      actor: opts.actor || '曦宝',
-      reason: opts.reason || '阿晟已确认双模式记忆分类草案（全部 291 张，含边界卡建议）；只落旁挂归属，不改原文、权重与关联',
+      actor: opts.actor || '助手',
+      reason: opts.reason || '用户确认双模式记忆分类草案；只落旁挂归属，不改原文、权重与关联',
       requireAllCards: opts['require-all'] === true,
     })
     console.log(JSON.stringify(res, null, 2))

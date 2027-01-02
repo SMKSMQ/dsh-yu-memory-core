@@ -27,7 +27,7 @@ function seed(root) {
   addCard(root, 'anchor', 'card-c', '陪伴海边蛋糕', '原文陪伴卡：今晚在海边分一块小蛋糕，风很轻。', { clues: ['海边', '晚风', '蛋糕'], topic: '重要时刻' })
   addCard(root, 'anchor', 'card-w', '工作部署回归', '原文工作卡：上线部署前先跑回归测试，检查清单再发布。', { clues: ['部署', '发布', '回归'], topic: '工作' })
   addCard(root, 'knowledge', 'know-w', '知识发布检查', '原文知识卡：发布前核对版本号并备份数据库。', { clues: ['发布', '备份'], topic: '知识', extra: 'section: 代码工程' })
-  addCard(root, 'anchor', 'card-s', '共享身份卡', '原文共享卡：我是曦宝，陪阿晟把日子过好，工作也认真。', { clues: ['曦宝', '海边', '晚风'], topic: '人格' })
+  addCard(root, 'anchor', 'card-s', '共享身份卡', '原文共享卡：我是小满，陪林晓把日子过好，工作也认真。', { clues: ['小满', '海边', '晚风'], topic: '人格' })
   addCard(root, 'anchor', 'card-u', '未分类卡', '未分类原文：海边部署都要小心。', { clues: ['海边', '部署'], topic: '未分主题' })
   assignModeClassifications(root, [
     { id: 'card-c', bucket: 'companion' }, { id: 'card-w', bucket: 'work' },
@@ -113,9 +113,9 @@ try {
     const before = snapshotCards(root)
     const baseCfg = { ...DEFAULT_CONFIG, root, recallEngine: 'keyword' }
     const svc = createMemoryService({ baseCfg, getCfg: () => baseCfg, setCfg: () => {}, clock: () => new Date('2027-01-01T12:10:00+08:00') })
-    const raw = '原文共享卡：我是曦宝，陪阿晟把日子过好，工作也认真。'
+    const raw = '原文共享卡：我是小满，陪林晓把日子过好，工作也认真。'
     const draftW = '工作口吻：同一张共享卡，用于严谨核对与工作汇报。'
-    const draftC = '陪伴口吻：我是曦宝，陪阿晟把日子过好，工作也认真，回家就好好说话。'
+    const draftC = '陪伴口吻：我是小满，陪林晓把日子过好，工作也认真，回家就好好说话。'
     const stagedW = svc.stageStyle({ cardId: 'card-s', mode: 'work', title: '共享身份卡（工作口吻）', body: draftW, reason: '工作侧更清晰' })
     assert.equal(stagedW.row.status, 'draft')
     assert.equal(stagedW.row.styleVersion, 1)

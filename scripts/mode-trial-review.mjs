@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // 看双模式试用观察（只读）。用法：
-//   node scripts/mode-trial-review.mjs --root E:\yu-memory [--mode companion|work|all] [--days 14 | --since 2027-01-02] [--json]
+//   node scripts/mode-trial-review.mjs --root <data-root> [--mode companion|work|all] [--days 14 | --since <YYYY-MM-DD>] [--json]
+import path from 'node:path'
+import os from 'node:os'
 import { buildModeTrialReview, formatModeTrialReport } from '../lib/mode-trial.js'
 
 const args = process.argv.slice(2)
-let root = process.env.YU_MEMORY_ROOT || 'D:\\yu-memory-beta'
+let root = process.env.YU_MEMORY_ROOT || path.join(os.homedir(), 'yu-memory')
 let modeArg = 'all'
 let days = null
 let since = null
@@ -17,7 +19,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--since' && args[i + 1]) since = args[++i]
   else if (a === '--json') json = true
   else if (a === '--help' || a === '-h') {
-    console.log('用法：node scripts/mode-trial-review.mjs --root E:\\yu-memory [--mode companion|work|all] [--days 14 | --since 2027-01-02] [--json]')
+    console.log('用法：node scripts/mode-trial-review.mjs --root <data-root> [--mode companion|work|all] [--days 14 | --since <YYYY-MM-DD>] [--json]')
     process.exit(0)
   }
 }

@@ -1,4 +1,4 @@
-// Step 2 采集层自测：候选卡、小账本、收料、写入接口
+// Step 2 采集层自测：候选卡、小账本、写入接口
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -6,7 +6,7 @@ import path from 'node:path'
 import { ensureRoot, readText, readJsonl, foldById } from '../lib/boundary.js'
 import {
   addCandidate, listCandidates, addJournalEntry, readJournal, listJournalDays,
-  addCollect, listCollects, storeSummary, normalizeClues, toLocalIso,
+  storeSummary, normalizeClues, toLocalIso,
 } from '../lib/capture.js'
 
 let passed = 0
@@ -98,31 +98,14 @@ ok('小账本：按天归档、追加行、只增不删', () => withRoot((root) 
   throws(() => readJournal(root, '2026/12/15'), 'day 格式')
 }))
 
-ok('收料：排队写入、默认 queued、列表按时间倒序与状态筛选', () => withRoot((root) => {
-  const c1 = addCollect(root, { title: '一篇文章', source: 'https://example.com/a', summary: '摘要A', kind: 'article', clues: '记忆,插件', addedAt: '2026-12-15T21:00:00+08:00' })
-  assert.match(c1.id, /^col-/)
-  assert.equal(c1.file, 'collect/2026-12-15.jsonl')
-  assert.equal(c1.record.status, 'queued')
-  const c2 = addCollect(root, { title: '第二篇', source: 'D:\\x\\b.md', addedAt: '2026-12-15T21:05:00+08:00' })
-  const queued = listCollects(root, { status: 'queued', limit: 10 })
-  assert.equal(queued.length, 2)
-  assert.equal(queued[0].id, c2.id)
-  assert.equal(listCollects(root, { status: 'reviewed' }).length, 0)
-  assert.equal(listCollects(root, { status: 'all' }).length, 2)
-  throws(() => addCollect(root, { title: '', source: 'x' }), '收料字段不合法')
-  throws(() => addCollect(root, { title: 't', source: '' }), '收料字段不合法')
-  throws(() => listCollects(root, { status: 'weird' }), 'status 必须是')
-}))
-
 ok('汇总统计 storeSummary', () => withRoot((root) => {
   addCandidate(root, { eventId: 'e1', title: 't', body: 'b', createdAt: '2026-12-15T20:00:00+08:00' })
-  addCollect(root, { title: 'c', source: 's', addedAt: '2026-12-15T20:01:00+08:00' })
   addJournalEntry(root, { eventId: 'e1', text: 'j', at: '2026-12-15T20:02:00+08:00' })
   const s = storeSummary(root)
-  assert.deepEqual(s, { candidates: 1, candidatesOpen: 1, collects: 1, collectsQueued: 1, pendingOpen: 0, journalDays: 1 })
+  assert.deepEqual(s, { candidates: 1, candidatesOpen: 1, pendingOpen: 0, journalDays: 1 })
 }))
 
-await okAsync('插件入口注册 6 个工具并可通过 mock ctx 执行写入', async () => {
+await okAsync('插件入口注册采集工具并可通过 mock ctx 执行写入', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yu-memory-step2-plugin-'))
   ensureRoot(root)
   try {
@@ -131,7 +114,7 @@ await okAsync('插件入口注册 6 个工具并可通过 mock ctx 执行写入'
     const ctx = { tools: { register: (t) => tools.set(t.name, t) }, effect() {} }
     mod.apply(ctx, { root })
     const names = [...tools.keys()]
-    for (const need of ['memory_candidate', 'memory_candidates', 'memory_collect', 'memory_collect_list', 'memory_journal', 'memory_status']) {
+    for (const need of ['memory_candidate', 'memory_candidates', 'memory_journal', 'memory_status']) {
       assert.equal(names.includes(need), true, `缺少工具 ${need}`)
     }
     // v0.23：把助手真实的日常记账习惯写进工具说明，随插件带到别的 AI 面前。
@@ -149,12 +132,8 @@ await okAsync('插件入口注册 6 个工具并可通过 mock ctx 执行写入'
     assert.match(out2.text, /Mock 候选/)
     const out3 = await tools.get('memory_journal').execute({ eventId: 'evt-9', text: '记一笔小账本' })
     assert.match(out3.text, /已写入小账本/)
-    const out4 = await tools.get('memory_collect').execute({ title: '收料一篇', source: 'https://x' })
-    assert.match(out4.text, /已收入排队：col-/)
-    const out5 = await tools.get('memory_collect_list').execute({})
-    assert.match(out5.text, /收料一篇/)
     const out6 = await tools.get('memory_status').execute({})
-    assert.match(out6.text, /记录概况：候选 1（待定 1）· 收料 1（排队 1）/)
+    assert.match(out6.text, /记录概况：候选 1（待定 1）· 挂念 open 0 · 小账本 1 天/)
     // 参数校验失败应返回可读文字而不是抛异常
     const bad = await tools.get('memory_candidate').execute({ eventId: '', title: 'x', body: 'y' })
     assert.match(bad.text, /候选卡没记上/)
