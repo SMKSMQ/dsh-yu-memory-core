@@ -216,8 +216,9 @@ await okAsync('工具层：注册 ≥19 个工具，memory_weights / exempt_list
     const bk = await tools.get('memory_backup').execute({ label: '工具测试' })
     assert.match(bk.text, /已备份新库/)
     // 6 张卡 + manifest + usage.json + weights.json + clusters.json + cues.json = 11；
-    // 加上运行留下的 logs/automation-state.json 与 logs/events.jsonl，共 13 个文件。
-    assert.match(bk.text, /13 个文件/)
+    // 加上运行留下的 logs/automation-state.json 与 logs/events.jsonl，共 13 个文件；
+    // MODE-3 起启动自动补归属会再写 modes/attribution.jsonl，共 14 个文件。
+    assert.match(bk.text, /14 个文件/)
     assert.match(bk.text, /只增不删/)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })

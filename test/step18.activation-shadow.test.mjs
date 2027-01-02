@@ -9,6 +9,7 @@ import {
   SHADOW_DIR, SHADOW_STATUS,
 } from '../lib/activation-shadow.js'
 import { buildAutoRecallContextSmart, installAutoHooks } from '../lib/routine.js'
+import { assignAllCardsMode } from './_mode-fixture.mjs'
 
 const log = (s) => console.log('  ✓ ' + s)
 const roots = []
@@ -114,6 +115,7 @@ try {
   const root4 = freshRoot('wiring')
   putCard(root4, 'tail', { title: '硬纸板尾翼-跑的是 demo_show.py 慢摇脚本', clues: ['尾翼', '硬纸板', '舵机', '脚本'], body: '用户用纸板剪了尾翼，装在舵机上摇，跑的是 demo_show.py。' })
   putCard(root4, 'sunset', { title: '老家江城的晚霞', clues: ['晚霞', '江城', '植物园'], body: '江城老家晚霞照片下面那片林子是植物园。' })
+  assignAllCardsMode(root4)
   const cfg4 = { root: root4, recallEngine: 'keyword', recallTopK: 2, recallCooldownMinutes: 0, recallMinRelevance: 0.1, autoRecall: true, autoOrganize: false, recallHook: false }
   const tw = new Date('2026-12-31T04:00:00+08:00')
   let observed = null

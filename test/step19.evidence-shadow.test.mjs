@@ -11,6 +11,7 @@ import {
 } from '../lib/evidence-shadow.js'
 import { installAutoHooks } from '../lib/routine.js'
 import { shutdownVectorWorker } from '../lib/vector-index.js'
+import { assignAllCardsMode } from './_mode-fixture.mjs'
 
 const log = (s) => console.log('  ✓ ' + s)
 const roots = []
@@ -177,6 +178,7 @@ try {
   for (const [id, i] of [['a', 0], ['b', 1], ['c', 2], ['d', 3], ['e', 4]]) {
     putCard(root5, id, { title: cards[i].title, body: cards[i].body, clues: cards[i].clues })
   }
+  assignAllCardsMode(root5)
   const cfg5 = { root: root5, recallEngine: 'vector', recallTopK: 2, recallCooldownMinutes: 0, autoRecall: true, autoOrganize: false, recallHook: false }
   const tw = new Date('2026-12-31T04:00:00+08:00')
   const handlers = {}

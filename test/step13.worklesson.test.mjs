@@ -159,7 +159,7 @@ await ok('13.5 复核对工作教训预选知识卡、显示证据与适用边�
   assert.match(routine, /8\. 工作记忆在收尾时留一手/)
   assert.match(routine, /memory_lesson/)
   assert.match(routine, /普通的“干完了/)
-  assert.match(routine, /不自动转正/)
+  assert.match(routine, /由自动固化判断是否进知识馆/)
   const guide = read('docs/给AI的记忆核心使用规约.md')
   assert.match(guide, /工作教训怎么提名（v0\.24）/)
   assert.match(guide, /memory_lesson/)

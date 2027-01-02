@@ -111,7 +111,7 @@ try {
     const tools = new Map()
     const ctx = { tools: { register: (t) => tools.set(t.name, t) }, systemPrompt: { section: () => () => {} } }
     mod.apply(ctx, { root })
-    assert.equal(tools.size, 30)
+    assert.equal(tools.size, 32)
     assert.equal(tools.has('memory_emotional_peak'), true)
     const st = await tools.get('memory_status').execute({})
     assert.match(st.text, /MEM-2 情感峰值轻标记/)

@@ -68,7 +68,7 @@ ok('7.1 启动钩子：自动重建索引+权重账本；autoBackupOnStart 当�
 
 ok('7.2 配置面板：阈值/开关写入 config.json 立即生效，非法键/越界拒绝，reset 恢复初始，root 只读', () => withRoot((root) => {
   const base = { root }
-  assert.equal(CONFIG_META.length, 20)
+  assert.equal(CONFIG_META.length, 21)
   for (const k of ['autoOrganize', 'autoRecall', 'eveningHour', 'reviewGapHours', 'recallClueLimit', 'recallMinRelevance', 'recallExemptQuota', 'recallTopicQuota', 'recallCooldownMinutes', 'recallEngine']) assert.equal(CONFIG_META.some((m) => m.key === k), true)
   let eff = effectiveConfig(base, root)
   assert.equal(eff.recallTopK, 6)
@@ -104,7 +104,7 @@ await okAsync('7.3 完成度自测：模拟对话全流程（记进来→睡觉�
       systemPrompt: { section: (s) => { sections.push(s); return () => {} } },
     }
     mod.apply(ctx, { root })
-  assert.equal(tools.size, 30)
+  assert.equal(tools.size, 32)
     for (const need of ['memory_config', 'memory_status', 'memory_recall', 'memory_activation_shadow']) assert.equal(tools.has(need), true)
     assert.equal(tools.has('memory_migrate'), false)
     assert.equal(sections.length, 1)

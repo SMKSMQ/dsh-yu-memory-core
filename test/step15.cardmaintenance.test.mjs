@@ -406,12 +406,12 @@ await ok('15.9 前端接线：图书馆旧卡维护账入口、卡片修订/归�
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../client.js'), 'utf8')
   // 图书馆工具栏上的入口；卡片详情把 notify/bump 传下来，维护账独立弹窗。
   assert.match(src, /id: 'ymc-library-maint', className: 'ymc-btn ymc-btn-secondary ymc-btn-small', onClick: \(\) => setMaintOpen\(true\)/)
-  assert.match(src, /selectedId \? h\(CardDialog, \{ id: selectedId, version, notify, bump, onClose: \(\) => setSelectedId\(null\) \}\) : null/)
-  assert.match(src, /maintOpen \? h\(MaintenanceCenter, \{ version, notify, bump, onClose: \(\) => setMaintOpen\(false\) \}\) : null/)
-  assert.match(src, /function CardDialog\(\{ id, version, onClose, notify, bump \}\)/)
-  assert.match(src, /function MaintenanceCenter\(\{ version, notify, bump, onClose \}\)/)
+  assert.match(src, /selectedId \? h\(CardDialog, \{ id: selectedId, version, view: areaView, activeMode, notify, bump, onClose: \(\) => setSelectedId\(null\) \}\) : null/)
+  assert.match(src, /maintOpen \? h\(MaintenanceCenter, \{ version, view: areaView, notify, bump, onClose: \(\) => setMaintOpen\(false\) \}\) : null/)
+  assert.match(src, /function CardDialog\(\{ id, version, view, activeMode, onClose, notify, bump \}\)/)
+  assert.match(src, /function MaintenanceCenter\(\{ version, view, notify, bump, onClose \}\)/)
   // 卡片详情用实时修订号，不拿打开弹窗时的旧副本硬写。
-  assert.match(src, /useResource\(id \? '\/library\/maintenance\?cardId=' \+ encodeURIComponent\(id\) \+ '&limit=80' : null, version\)/)
+  assert.match(src, /useResource\(id \? '\/library\/maintenance\?cardId=' \+ encodeURIComponent\(id\) \+ '&limit=80&' \+ q : null, version\)/)
   assert.match(src, /const live = \(\(mt\.data && mt\.data\.cards\) \|\| \[\]\)\.find\(\(c\) => c\.id === id\) \|\| null/)
   assert.match(src, /expectedRevision: live\.revision, requestId: uiRequestId\(\)/)
   assert.match(src, /await api\('\/library\/card\/edit', payload\)/)

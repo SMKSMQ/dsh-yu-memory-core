@@ -6,9 +6,26 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect, useMemo, useRef } = React
+    // 模式选择/切换悬浮层要盖过对话区；DSH 的 shell.overlay 插槽可能处在较低的层叠上下文里。
+    let ReactDOM = null
+    try { ReactDOM = require('react-dom') } catch (_) { ReactDOM = null }
 
     const API = '/yu-memory-api'
     const PANEL_ID = 'yu-memory-core'
+    const LAYER_CLASS = 'ymc-mode-layer'
+    const LAYER_INSTANCE = 'ymc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+    // 悬浮层的宿主节点只创建、不手动删除：React 管理其中的子节点，
+    // 手动移除会被 React 的卸载流程当成 removeChild 失败，直接把宿主页面打白。
+    function getLayerHost() {
+      if (typeof document === 'undefined' || !document.body) return null
+      let host = document.getElementById('ymc-mode-layer-host')
+      if (!host) {
+        host = document.createElement('div')
+        host.id = 'ymc-mode-layer-host'
+        document.body.appendChild(host)
+      }
+      return host
+    }
 
     async function api(path, body, extraHeaders) {
       const init = { method: body === undefined ? 'GET' : 'POST', headers: { 'x-yu-memory-ui': '1', ...(extraHeaders || {}) }, cache: 'no-store' }
@@ -37,6 +54,159 @@ window.__ModuleLoader__.load({
         return () => { live = false }
       }, [path, version, nonce])
       return { ...state, reload: () => setNonce((n) => n + 1) }
+    }
+
+    /* ---------------------------------------------------- 双模式（只挂在旁挂上） */
+    const MODE_LABEL = { companion: '陪伴模式', work: '工作模式' }
+    const MODE_VIEW_LABEL = { companion: '陪伴', work: '工作', shared: '共享' }
+    const GUIDE_CLOSED_EVENT = 'ymc:guide-closed'
+    const modeStore = (() => {
+      let state = { loaded: false, mode: 'companion', label: '陪伴模式', bound: false, sessionId: '', blank: false, modeFilterOff: false, counts: null, views: null, error: '', countsKey: '', viewsKey: '' }
+      const listeners = new Set()
+      return {
+        get: () => state,
+        set: (patch) => {
+          const next = typeof patch === 'function' ? patch(state) : patch
+          if (!next) return
+          state = { ...state, ...next }
+          listeners.forEach((fn) => { try { fn() } catch (_) { /* ignore */ } })
+        },
+        subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+      }
+    })()
+    function useModeStore() {
+      const [, force] = useState(0)
+      useEffect(() => modeStore.subscribe(() => force((n) => n + 1)), [])
+      return modeStore.get()
+    }
+    function safeService(ctx, name) {
+      try { const s = ctx.get(name); if (s) return s } catch (_) { /* ignore */ }
+      try { return ctx[name] || null } catch (_) { return null }
+    }
+    function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)) }
+    const MODE_THEME_DEFS = [
+      {
+        id: 'yu-companion', colorScheme: 'light', tokens: {
+          '--dsw-alias-bg-base': '#fbf6ee', '--dsw-alias-bg-layer-1': '#fff9f0', '--dsw-alias-bg-layer-2': '#f6ecdc', '--dsw-alias-bg-layer-3': '#efe2d0',
+          '--dsw-alias-bg-overlay': '#fffaf3', '--dsw-alias-bg-module-platform': '#f1e5d4', '--dsw-alias-bg-input': '#fffdf8',
+          '--dsw-alias-border-l1': '#e7d8c4', '--dsw-alias-border-l2': '#d9c5ab', '--dsw-alias-border-l3': '#c9af8d',
+          '--dsw-alias-brand-primary': '#b5762c', '--dsw-alias-brand-text': '#8a5620',
+          '--dsw-alias-label-primary': '#3f2f22', '--dsw-alias-label-primary-dimmed': '#6a5544', '--dsw-alias-label-secondary': '#7a6653', '--dsw-alias-label-tertiary': '#988672', '--dsw-alias-label-on-color': '#fffaf2',
+          '--dsw-alias-button-primary-fill': '#b5762c', '--dsw-alias-button-primary-hover': '#9c6220', '--dsw-alias-button-primary-dimmed': '#d9b98e', '--dsw-alias-button-elevated-fill': '#fffaf2', '--dsw-alias-button-ghost-active-fill': '#f1e2ce',
+          '--dsw-alias-interactive-bg-hover': '#f4e8d8', '--dsw-alias-interactive-bg-active': '#eedcc6',
+          '--dsw-alias-state-success': '#4f8a5b', '--dsw-alias-state-warn': '#b77a28', '--dsw-alias-state-error': '#b5544b', '--dsw-alias-state-business-primary': '#b5762c',
+          '--dsw-alias-state-success-primary': '#3f7a4c', '--dsw-alias-state-warn-primary': '#9a651f', '--dsw-alias-state-error-primary': '#a7433a',
+          '--dsw-alias-scrollbar-bg-l1': '#e7d7c2', '--dsw-alias-scrollbar-bg-l2': '#d9c4ab',
+        },
+      },
+      {
+        id: 'yu-work', colorScheme: 'dark', tokens: {
+          '--dsw-alias-bg-base': '#0f1623', '--dsw-alias-bg-layer-1': '#141d2d', '--dsw-alias-bg-layer-2': '#182334', '--dsw-alias-bg-layer-3': '#1f2d42',
+          '--dsw-alias-bg-overlay': '#121b2b', '--dsw-alias-bg-module-platform': '#101a2a', '--dsw-alias-bg-input': '#182334',
+          '--dsw-alias-border-l1': '#243247', '--dsw-alias-border-l2': '#2f4059', '--dsw-alias-border-l3': '#3c506b',
+          '--dsw-alias-brand-primary': '#5b8fd9', '--dsw-alias-brand-text': '#9cc2ff',
+          '--dsw-alias-label-primary': '#e6eefb', '--dsw-alias-label-primary-dimmed': '#b5c4da', '--dsw-alias-label-secondary': '#8fa3bd', '--dsw-alias-label-tertiary': '#6c819c', '--dsw-alias-label-on-color': '#ffffff',
+          '--dsw-alias-button-primary-fill': '#4d7fc4', '--dsw-alias-button-primary-hover': '#3f6eb2', '--dsw-alias-button-primary-dimmed': '#2c4770', '--dsw-alias-button-elevated-fill': '#1c2b41', '--dsw-alias-button-ghost-active-fill': '#22324b',
+          '--dsw-alias-interactive-bg-hover': '#1b2a41', '--dsw-alias-interactive-bg-active': '#22344e',
+          '--dsw-alias-state-success': '#5eaa84', '--dsw-alias-state-warn': '#d3a04e', '--dsw-alias-state-error': '#d97979', '--dsw-alias-state-business-primary': '#5b8fd9',
+          '--dsw-alias-state-success-primary': '#6fc396', '--dsw-alias-state-warn-primary': '#e0b25e', '--dsw-alias-state-error-primary': '#ea9292',
+          '--dsw-alias-scrollbar-bg-l1': '#26364c', '--dsw-alias-scrollbar-bg-l2': '#31445e',
+        },
+      },
+    ]
+    function createModeTheme(ctx) {
+      let theme = null
+      let currentMode = null
+      let disposed = false
+      let yielded = false
+      let retries = 0
+      let offTheme = null
+      let offInject = null
+      const disposers = []
+      const BUILTIN_PREFS = { system: true, light: true, dark: true }
+      const OWN_THEME_IDS = { 'yu-companion': true, 'yu-work': true }
+      const themeIdOf = (mode) => (mode === 'work' ? 'yu-work' : 'yu-companion')
+      const setMark = (mode) => {
+        try { document.documentElement.setAttribute('data-ymc-mode', mode === 'work' ? 'work' : 'companion') } catch (_) { /* ignore */ }
+      }
+      const readPreference = (snapshot) => {
+        try {
+          if (snapshot && typeof snapshot.preference === 'string') return snapshot.preference
+          const s = theme && typeof theme.getTheme === 'function' ? theme.getTheme() : null
+          return s && typeof s.preference === 'string' ? s.preference : ''
+        } catch (_) { return '' }
+      }
+      const setNow = (mode) => {
+        const id = themeIdOf(mode)
+        let applied = false
+        // 全局主题已被别的主题插件接管（例如夜航灯火 dsh-yu-night-lamp）时不再改偏好，只保留自己的 data-ymc-mode 标记。
+        if (!yielded) {
+          try {
+            if (theme && typeof theme.setTheme === 'function') { theme.setTheme(id); applied = true }
+          } catch (_) { applied = false }
+        }
+        setMark(mode)
+        return applied
+      }
+      const onThemeChange = (snapshot) => {
+        if (disposed || !currentMode || !theme || yielded) return
+        const target = themeIdOf(currentMode)
+        const pref = readPreference(snapshot)
+        if (!pref || pref === target) return
+        // 另一个主题插件把全局主题认领走了：立刻让位并停止重设。
+        // 不能对任何 theme/change 都无条件重设：夜航灯火同样监听 theme/change 并认领它自己的主题，
+        // 两边互相 setTheme 会形成永不停止的微任务循环，把渲染进程主线程占满，页面就卡在启动画面。
+        if (!BUILTIN_PREFS[pref]) { yielded = true; return }
+        // 内置偏好（system / light / dark）：通常是宿主晚到的设置快照 adopt，或用户手动切外观。
+        // 只做有限次重设（每次切换模式最多 2 次），仍被改走就接受现状，绝不进入死循环。
+        if (retries >= 2) return
+        retries += 1
+        Promise.resolve().then(() => {
+          if (disposed || yielded || !currentMode) return
+          if (readPreference(null) === target) return
+          setNow(currentMode)
+        })
+      }
+      const bind = (service, serviceCtx) => {
+        if (disposed || !service || service === theme || typeof service.register !== 'function') return
+        theme = service
+        for (const def of MODE_THEME_DEFS) {
+          try { const d = service.register(def); if (typeof d === 'function') disposers.push(d) } catch (_) { /* 已注册过（热重载残留）就沿用现有主题 */ }
+        }
+        // 启动时若主题已被别的插件占着（非内置偏好、也不是我们的两个主题），直接让位。
+        const startPref = readPreference(null)
+        if (startPref && !BUILTIN_PREFS[startPref] && !OWN_THEME_IDS[startPref]) yielded = true
+        try {
+          if (typeof serviceCtx?.on === 'function') offTheme = serviceCtx.on('theme/change', onThemeChange)
+        } catch (_) { /* ignore */ }
+        if (currentMode) setNow(currentMode)
+      }
+      // 客户端插件不能把 theme 写进顶层 inject：拿不到服务会让整个入口都不 apply（连模式层也弹不出来）。
+      // 用可选注入等主题服务就绪，模式 UI 不依赖它也能先工作；主题只在没有别的主题插件认领时生效。
+      const direct = safeService(ctx, 'theme')
+      if (direct) bind(direct, ctx)
+      if (!theme) {
+        try {
+          if (typeof ctx.inject === 'function') {
+            offInject = ctx.inject(['theme'], (tctx) => { try { bind(tctx.theme, tctx) } catch (_) { /* ignore */ } })
+          }
+        } catch (_) { /* ignore */ }
+      }
+      return {
+        apply(mode) {
+          currentMode = mode === 'work' ? 'work' : 'companion'
+          retries = 0
+          return setNow(currentMode)
+        },
+        dispose() {
+          disposed = true
+          currentMode = null
+          if (typeof offInject === 'function') { try { offInject() } catch (_) { /* ignore */ } }
+          if (typeof offTheme === 'function') { try { offTheme() } catch (_) { /* ignore */ } }
+          for (const d of disposers) { try { d() } catch (_) { /* ignore */ } }
+          try { document.documentElement.removeAttribute('data-ymc-mode') } catch (_) { /* ignore */ }
+        },
+      }
     }
 
     function fmtDate(value, withSeconds = false) {
@@ -179,6 +349,9 @@ window.__ModuleLoader__.load({
     /* ---------------------------------------------------- 新朋友的使用指引 */
     const GUIDE_KEY = 'ymc:onboarding:v1'
     const GUIDE_EVENT = 'ymc:open-onboarding'
+    function notifyGuideClosed() {
+      try { window.dispatchEvent(new Event(GUIDE_CLOSED_EVENT)) } catch (_) { /* ignore */ }
+    }
     const GUIDE_PAGES = [
       {
         id: 'hello', label: '初见', kicker: '写给新朋友',
@@ -196,7 +369,7 @@ window.__ModuleLoader__.load({
         lead: '我的任务不是把聊天记录全吞下去，而是把以后还可能用得上的那一小部分留下来。',
         points: [
           { glyph: '候', title: '先当候选，再考虑留下', text: '日常对话里冒出的经历、约定和经验，会先进入候选区。收件箱提醒不等于已经记住。' },
-          { glyph: '藏', title: '转正成两种馆藏', text: '真正批准的才入长期库：锚点卡记发生过的事、重要时刻和关系；知识条目记以后用得上的道理、方法和经验。' },
+          { glyph: '藏', title: '转正成两种馆藏', text: '真正批准的才入长期库：记忆卡（原锚点卡）记发生过的事、重要时刻和关系；知识条目记以后用得上的道理、方法和经验。' },
           { glyph: '用', title: '派上用场，比攒得多重要', text: '被真用过的经验会越来越有分量；长期没用的会慢慢沉底，但不会被悄悄删掉。' },
         ],
         note: '我没有自己的隐藏大脑：你看到的卡片、计数和日志，就是我的凭据。',
@@ -217,7 +390,7 @@ window.__ModuleLoader__.load({
         title: '从这五个抽屉开始用。',
         lead: '打开侧栏“记忆核心”后，你会看到五个页签。第一次用，先认识这三个就够。',
         points: [
-          { glyph: '书', title: '记忆图书馆', text: '看全部馆藏。目录适合找卡、翻页和搜索；星图和时间线只是把同一批卡换个方式铺开，点开一张才会取它的正文。' },
+      { glyph: '书', title: '记忆图书馆', text: '看全部馆藏。目录适合找卡、翻页和搜索；星图只是把同一批卡换个方式铺开，点开一张才会取它的正文。' },
           { glyph: '篮', title: '复核收件箱', text: '有空就来看看待复核的信。觉得值得，就定权重、主题和线索让它入馆；不值得，就写下原因丢掉。' },
           { glyph: '念', title: '挂念账', text: '“回头再说的”、想跟进还没结果的，记在这里。了结时补一句下文，它就不会一直悬着。' },
         ],
@@ -266,7 +439,7 @@ window.__ModuleLoader__.load({
       const last = GUIDE_PAGES.length - 1
       const page = GUIDE_PAGES[step] || GUIDE_PAGES[0]
       const go = (n) => setStep(Math.max(0, Math.min(last, n)))
-      const finish = () => { markGuideSeen(); setOpen(false) }
+      const finish = () => { markGuideSeen(); setOpen(false); notifyGuideClosed() }
 
       useEffect(() => {
         const onRequest = () => { setStep(0); setOpen(true) }
@@ -282,6 +455,7 @@ window.__ModuleLoader__.load({
           if (e.key === 'Escape') {
             e.preventDefault(); e.stopPropagation()
             setOpen(false)
+            notifyGuideClosed()
             return
           }
           if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -336,7 +510,7 @@ window.__ModuleLoader__.load({
         h('section', { className: 'ymc-ob-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ymc-ob-title', 'aria-describedby': 'ymc-ob-lead', tabIndex: -1, ref: nodeRef },
           aside,
           h('div', { className: 'ymc-ob-main' },
-            h('button', { type: 'button', className: 'ymc-ob-close', title: '稍后再看（下次打开 DSH 时仍会提醒）', 'aria-label': '稍后再看，下次打开时提醒', onClick: () => setOpen(false) }, '×'),
+            h('button', { type: 'button', className: 'ymc-ob-close', title: '稍后再看（下次打开 DSH 时仍会提醒）', 'aria-label': '稍后再看，下次打开时提醒', onClick: () => { setOpen(false); notifyGuideClosed() } }, '×'),
             h('div', { className: 'ymc-ob-content', key: page.id },
               h('div', { className: 'ymc-ob-eyebrow' }, String(step + 1).padStart(2, '0') + ' / ' + String(GUIDE_PAGES.length).padStart(2, '0') + ' · ' + page.kicker),
               h('h2', { className: 'ymc-ob-title', id: 'ymc-ob-title' }, page.title),
@@ -346,6 +520,181 @@ window.__ModuleLoader__.load({
                 h('div', null, h('h3', null, p.title), h('p', null, p.text))))),
               page.note ? h('div', { className: 'ymc-ob-note' }, page.note) : null),
             nav)))
+    }
+
+    function ModeRuntime({ ctx, themeApi, layerInstance }) {
+      const mode = useModeStore()
+      const [guideOpen, setGuideOpen] = useState(() => !guideSeen())
+      const [chooserOpen, setChooserOpen] = useState(true)
+      const [busy, setBusy] = useState('')
+      const [err, setErr] = useState('')
+      const busyRef = useRef(false)
+      const mountedRef = useRef(true)
+      const lastThemeRef = useRef('')
+      const showChooser = chooserOpen && !guideOpen
+
+      function mainRow() {
+        const sessions = safeService(ctx, 'sessions')
+        let snap = null
+        try { snap = sessions && sessions.list && sessions.list.getSnapshot ? sessions.list.getSnapshot() : null } catch (_) { snap = null }
+        if (!snap) return null
+        const ids = Array.isArray(snap.ids) ? snap.ids : Object.keys(snap.byId || {})
+        for (const id of ids) {
+          const row = snap.byId ? snap.byId[id] : null
+          if (!row || !row.id || row.origin === 'subagent') continue
+          const rb = row.retainedBy || {}
+          if ((rb.mainView || 0) > 0) return row
+        }
+        return null
+      }
+
+      function applyRuntime(r, row) {
+        const m = r && r.mode === 'work' ? 'work' : 'companion'
+        const sid = row && row.id ? row.id : ((r && r.sessionId) || '')
+        const prev = modeStore.get()
+        modeStore.set({
+          loaded: true, mode: m, label: (r && r.label) || MODE_LABEL[m], bound: !!(r && r.bound),
+          sessionId: sid, blank: row ? !!row.blank : prev.blank,
+          modeFilterOff: !!(r && r.modeFilterOff), counts: (r && r.counts) || null, views: (r && r.views) || null,
+          countsKey: JSON.stringify((r && r.counts) || null), viewsKey: JSON.stringify((r && r.views) || null), error: '',
+        })
+        if (lastThemeRef.current !== m) {
+          lastThemeRef.current = m
+          if (themeApi) themeApi.apply(m)
+        }
+      }
+
+      async function createFreshConversation(beforeId) {
+        const ws = safeService(ctx, 'uiWorkspace')
+        if (!ws || typeof ws.startSession !== 'function') return null
+        try {
+          const result = ws.startSession()
+          if (result && typeof result.then === 'function') await result
+        } catch (e) { throw new Error('没能新开对话：' + (e && e.message ? e.message : String(e))) }
+        const startedAt = Date.now()
+        while (Date.now() - startedAt < 4000) {
+          await sleep(100)
+          if (!mountedRef.current) return null
+          const row = mainRow()
+          if (row && row.id && row.id !== beforeId) return row
+        }
+        return null
+      }
+
+      async function chooseStartup(m) {
+        if (busyRef.current) return
+        busyRef.current = true
+        setBusy('startup:' + m); setErr('')
+        try {
+          let row = mainRow()
+          if (!row) {
+            row = await createFreshConversation(null)
+            if (!row) throw new Error('没能找到当前对话，也没能新开一段对话。')
+          }
+          const cur = await api('/mode/state?sessionId=' + encodeURIComponent(row.id)).catch(() => null)
+          if (!row.blank) {
+            const keep = cur ? (cur.bound ? cur.mode === m : m === 'companion') : (m === 'companion')
+            if (keep) {
+              applyRuntime(cur || { mode: m, bound: false }, row)
+              setChooserOpen(false)
+              return
+            }
+            const fresh = await createFreshConversation(row.id)
+            if (!fresh) throw new Error('宿主没能新开对话；当前对话保持原样。')
+            row = fresh
+          }
+          const r = await api('/mode/bind', { sessionId: row.id, mode: m, source: 'startup-chooser' })
+          applyRuntime(r, row)
+          setChooserOpen(false)
+        } catch (e) { setErr(String(e && e.message ? e.message : e)) }
+        finally { busyRef.current = false; setBusy('') }
+      }
+
+      async function switchTop(m) {
+        if (busyRef.current) return
+        if (modeStore.get().loaded && modeStore.get().mode === m) return
+        busyRef.current = true
+        setBusy('top:' + m); setErr('')
+        try {
+          const before = mainRow()
+          // 宿主对“还是空白的新对话”会复用同一个空会话；为空时直接绑定它更稳，避免 startSession 复用导致等待失败。
+          const row = before && before.blank ? before : await createFreshConversation(before ? before.id : null)
+          if (!row) throw new Error('宿主没有新开对话，当前对话保持原样；可以再试一次。')
+          const r = await api('/mode/bind', { sessionId: row.id, mode: m, source: 'top-mode-button' })
+          applyRuntime(r, row)
+          setChooserOpen(false)
+        } catch (e) { setErr(String(e && e.message ? e.message : e)) }
+        finally { busyRef.current = false; setBusy('') }
+      }
+
+      useEffect(() => {
+        mountedRef.current = true
+        const onGuideOpen = () => setGuideOpen(true)
+        const onGuideClosed = () => setGuideOpen(false)
+        window.addEventListener(GUIDE_EVENT, onGuideOpen)
+        window.addEventListener(GUIDE_CLOSED_EVENT, onGuideClosed)
+        async function pollOnce() {
+          if (!mountedRef.current || busyRef.current) return
+          const row = mainRow()
+          const sid = row ? row.id : ''
+          let r
+          try { r = await api('/mode/state' + (sid ? '?sessionId=' + encodeURIComponent(sid) : '')) }
+          catch (e) { if (mountedRef.current) modeStore.set({ loaded: true, error: String(e && e.message ? e.message : e) }); return }
+          if (!mountedRef.current || busyRef.current) return
+          const nowRow = mainRow()
+          if (nowRow && row && nowRow.id !== row.id) return
+          applyRuntime(r, nowRow || row)
+        }
+        const tick = () => { pollOnce().catch(() => {}) }
+        tick()
+        const timer = setInterval(tick, 800)
+        return () => {
+          mountedRef.current = false
+          clearInterval(timer)
+          window.removeEventListener(GUIDE_EVENT, onGuideOpen)
+          window.removeEventListener(GUIDE_CLOSED_EVENT, onGuideClosed)
+        }
+      }, [])
+
+      useEffect(() => {
+        if (!showChooser) return undefined
+        const onKey = (e) => {
+          if (e.key === 'Escape' && !busyRef.current) { e.preventDefault(); chooseStartup('companion') }
+        }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+      }, [showChooser])
+
+      const overlay = h('div', { className: LAYER_CLASS, 'data-ymc-instance': layerInstance },
+        h('style', null, CSS),
+        showChooser ? h('div', { className: 'ymc-mode-chooser-backdrop', role: 'presentation', 'data-ymc-mode': mode.mode },
+          h('section', { className: 'ymc-mode-chooser', role: 'dialog', 'aria-modal': 'true', 'aria-label': '选择本次对话模式' },
+            h('button', { type: 'button', className: 'ymc-mode-chooser-x', onClick: () => chooseStartup('companion'), disabled: !!busy, 'aria-label': '用默认陪伴模式进入' }, '×'),
+            h('div', { className: 'ymc-mode-chooser-kicker' }, '每次启动 · 重新选一次'),
+            h('h2', null, '今天想用哪种方式开始？'),
+            h('p', { className: 'ymc-mode-chooser-lead' }, '这个选择不记在上一次里；选好以后，会话会按它所属的模式继续。'),
+            h('div', { className: 'ymc-mode-chooser-grid' },
+              h('button', { type: 'button', className: 'ymc-mode-choice companion', disabled: !!busy, onClick: () => chooseStartup('companion') },
+                h('span', { className: 'ymc-mode-choice-mark', 'aria-hidden': true }, '陪'),
+                h('strong', null, '陪伴模式'),
+                h('small', null, busy === 'startup:companion' ? '正在准备对话…' : '暖亮 · 先接话，慢慢聊')),
+              h('button', { type: 'button', className: 'ymc-mode-choice work', disabled: !!busy, onClick: () => chooseStartup('work') },
+                h('span', { className: 'ymc-mode-choice-mark', 'aria-hidden': true }, '工'),
+                h('strong', null, '工作模式'),
+                h('small', null, busy === 'startup:work' ? '正在准备对话…' : '深冷 · 专心办事，把话说清'))),
+            h('p', { className: 'ymc-mode-chooser-note' }, '不选、点 × 或按 Esc：用默认的陪伴模式。已有会话会保留自己的模式。'),
+            err ? h('div', { className: 'ymc-mode-err', role: 'alert' }, err) : null)) : null,
+        mode.loaded && !showChooser ? h('div', { className: 'ymc-mode-dock', role: 'group', 'aria-label': '切换对话模式（按所选模式新开一段对话）' },
+          h('button', { type: 'button', className: 'ymc-mode-dock-btn companion' + (mode.mode === 'companion' ? ' on' : ''), 'aria-pressed': mode.mode === 'companion', disabled: !!busy, title: '按陪伴模式新开一段对话', onClick: () => switchTop('companion') },
+            h('span', { className: 'ymc-mode-dot', 'aria-hidden': true }), busy === 'top:companion' ? '正在开新对话…' : '陪伴模式'),
+          h('button', { type: 'button', className: 'ymc-mode-dock-btn work' + (mode.mode === 'work' ? ' on' : ''), 'aria-pressed': mode.mode === 'work', disabled: !!busy, title: '按工作模式新开一段对话', onClick: () => switchTop('work') },
+            h('span', { className: 'ymc-mode-dot', 'aria-hidden': true }), busy === 'top:work' ? '正在开新对话…' : '工作模式')) : null,
+        err && !showChooser ? h('div', { className: 'ymc-mode-toast', role: 'alert' }, h('span', null, err), h('button', { type: 'button', onClick: () => setErr('') }, '知道了')) : null)
+      const layerHost = ReactDOM && typeof ReactDOM.createPortal === 'function' ? getLayerHost() : null
+      if (layerHost) {
+        return ReactDOM.createPortal(overlay, layerHost)
+      }
+      return overlay
     }
 
     const TABS = [
@@ -359,7 +708,11 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------ 图书馆 */
     function BookCard({ card, onOpen }) {
       return h('button', { type: 'button', key: card.id, className: 'ymc-book ' + card.kind, onClick: onOpen },
-        h('div', { className: 'ymc-book-top' }, h('span', { className: 'ymc-book-kind' }, card.kind === 'anchor' ? '锚' : '知'), h('span', { className: 'ymc-book-topic' }, card.topic || '未分类'), card.used > 0 ? h('span', { className: 'ymc-used-dot', title: '真被用过' }, '用过') : null),
+        h('div', { className: 'ymc-book-top' }, h('span', { className: 'ymc-book-kind' }, card.kind === 'anchor' ? '锚' : '知'), h('span', { className: 'ymc-book-topic' }, card.topic || '未分类'), card.used > 0 ? h('span', { className: 'ymc-used-dot', title: '真被用过' }, '用过') : null,
+          h('span', { className: 'ymc-badges' },
+            card.modeBucket === 'shared' ? h('span', { className: 'ymc-badge shared' }, '共享') : null,
+            card.styleStatus === 'applied' ? h('span', { className: 'ymc-badge style' }, '文风 v' + card.styleVersion) : null,
+            card.styleFallback ? h('span', { className: 'ymc-badge fallback' }, '原文兜底') : null)),
         h('h4', null, card.title),
         h('p', null, clip(card.excerpt || '', 96)),
         h('div', { className: 'ymc-book-foot' }, h('span', { className: 'ymc-wdot', title: '权重 ' + card.weight }, 'w' + card.weight), card.tone ? h('span', null, card.tone) : null, card.exemptFlag ? h('span', { className: 'ymc-em' }, '豁免') : null, (card.clues || []).slice(0, 2).map((x) => h('span', { key: x, className: 'ymc-clue-mini' }, '#' + x))))
@@ -375,7 +728,14 @@ window.__ModuleLoader__.load({
 
     function Library({ version, notify, bump }) {
       // 概览兜底常驻；目录与详情只在需要时请求。目录的分页/搜索/筛选全部在后端做，页面不再拿全量正文。
-      const overview = useResource('/library/overview', version)
+      const modeInfo = useModeStore()
+      const activeMode = modeInfo.mode === 'work' ? 'work' : 'companion'
+      // 两种模式各自拥有自己的主视图 + 共享视图；对方模式的卡在记忆核心界面不出现。
+      const allowedViews = activeMode === 'work' ? ['work', 'shared'] : ['companion', 'shared']
+      const modeQ = '&mode=' + encodeURIComponent(activeMode) + (modeInfo.sessionId ? '&sessionId=' + encodeURIComponent(modeInfo.sessionId) : '')
+      const [viewArea, setViewArea] = useState(activeMode)
+      const areaView = allowedViews.includes(viewArea) ? viewArea : activeMode
+      const overview = useResource('/library/overview?view=' + encodeURIComponent(areaView) + modeQ, version)
       const [query, setQuery] = useState('')
       const [debouncedQuery, setDebouncedQuery] = useState('')
       const [kind, setKind] = useState('all')
@@ -388,6 +748,18 @@ window.__ModuleLoader__.load({
       const [viewMode, setViewMode] = useState('books')
       const [selectedId, setSelectedId] = useState(null)
       const [maintOpen, setMaintOpen] = useState(false)
+      useEffect(() => {
+        setViewArea(activeMode)
+        setSelectedId(null)
+        setMaintOpen(false)
+        setQuery('')
+        setDebouncedQuery('')
+        setKind('all')
+        setTopic('all')
+        setOnlyUsed(false)
+        setPage(1)
+        setBrowsing(false)
+      }, [activeMode])
       useEffect(() => {
         const timer = setTimeout(() => setDebouncedQuery(query.trim()), 240)
         return () => clearTimeout(timer)
@@ -402,6 +774,9 @@ window.__ModuleLoader__.load({
       params.set('pageSize', String(pageSize))
       params.set('sort', sort)
       params.set('kind', kind)
+      params.set('view', areaView)
+      params.set('mode', activeMode)
+      if (modeInfo.sessionId) params.set('sessionId', modeInfo.sessionId)
       if (topic !== 'all') params.set('topic', topic)
       if (onlyUsed) params.set('used', '1')
       if (debouncedQuery) params.set('q', debouncedQuery)
@@ -426,7 +801,7 @@ window.__ModuleLoader__.load({
       }
       const toolbar = h('div', { className: 'ymc-toolbar ymc-library-tools' },
         h('div', { className: 'ymc-search' }, h('span', { 'aria-hidden': true }, '⌕'), h('input', { id: 'ymc-library-search', type: 'search', value: query, placeholder: '搜标题、正文、主题、线索…', onChange: (e) => { setQuery(e.target.value); setPage(1) }, 'aria-label': '搜索馆藏' })),
-        h('select', { id: 'ymc-library-kind', value: kind, onChange: (e) => { setKind(e.target.value); setPage(1) }, 'aria-label': '卡片类型' }, h('option', { value: 'all' }, '全部类型'), h('option', { value: 'anchor' }, '锚点卡'), h('option', { value: 'knowledge' }, '知识条目')),
+        h('select', { id: 'ymc-library-kind', value: kind, onChange: (e) => { setKind(e.target.value); setPage(1) }, 'aria-label': '卡片类型' }, h('option', { value: 'all' }, '全部类型'), h('option', { value: 'anchor' }, '记忆卡'), h('option', { value: 'knowledge' }, '知识条目')),
         h('select', { id: 'ymc-library-topic', value: topic, onChange: (e) => { setTopic(e.target.value); setPage(1) }, 'aria-label': '主题书架' }, h('option', { value: 'all' }, '全部主题'), topics.map((t) => h('option', { key: t.name, value: t.name }, t.name + '（' + t.count + '）'))),
         h('label', { className: 'ymc-check', htmlFor: 'ymc-library-used' }, h('input', { id: 'ymc-library-used', type: 'checkbox', checked: onlyUsed, onChange: (e) => { setOnlyUsed(e.target.checked); setPage(1) } }), '只看用过的'),
         h('div', { className: 'ymc-segment', role: 'group', 'aria-label': '目录排序' },
@@ -476,36 +851,74 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ymc-segment' },
           h('button', { type: 'button', role: 'tab', id: 'ymc-mode-books', 'aria-selected': viewMode === 'books', 'aria-controls': 'ymc-library-books', className: viewMode === 'books' ? 'on' : '', onClick: () => { setViewMode('books'); setSelectedId(null) } }, '书架 · 目录'),
           h('button', { type: 'button', role: 'tab', id: 'ymc-mode-stars', 'aria-selected': viewMode === 'stars', 'aria-controls': 'ymc-library-stars', className: viewMode === 'stars' ? 'on' : '', onClick: () => { setViewMode('stars'); setSelectedId(null) } }, '主题星图'),
-          h('button', { type: 'button', role: 'tab', id: 'ymc-mode-time', 'aria-selected': viewMode === 'time', 'aria-controls': 'ymc-library-time', className: viewMode === 'time' ? 'on' : '', onClick: () => { setViewMode('time'); setSelectedId(null) } }, '记忆时间线')),
-        h('span', { className: 'ymc-library-mode-note' }, '另外两种看法，都只是换个角度看看同一座馆；不替代目录。'))
+          ),
+        h('span', { className: 'ymc-library-mode-note' }, '星图只是换个角度看看同一座馆；不替代目录。'))
       const modeHint = viewMode === 'stars'
         ? '把长期卡铺成一片夜空：每颗星是一张卡，每个星座是一个主题。只读视图，点星才翻开原文。'
-        : viewMode === 'time'
-          ? '把入馆的每一天收进一条星河：星团大小是当天的卡数，暖金与冷蓝照实混色。只读视图，点一天才翻开那天的卡。'
-          : '先看馆藏概览，或者直接搜一件你记得的事；目录按页翻，点开一张才取它的完整正文。'
+        : '先看馆藏概览，或者直接搜一件你记得的事；目录按页翻，点开一张才取它的完整正文。'
+      const viewHint = areaView === 'companion'
+        ? '陪伴模式只看陪伴记忆与共享记忆；工作卡不会出现在记忆核心界面和星图里。'
+        : areaView === 'work'
+          ? '工作记忆只展示工作卡与共享卡：共享卡按工作文风呈现；陪伴卡不会出现在记忆核心界面和星图里。'
+          : '共享记忆两边都能读，事实只有一份；左右两种口吻分别登记、可逐张回退。'
+      const viewTabs = h('div', { className: 'ymc-view-tabs', role: 'tablist', 'aria-label': '记忆归属视图' },
+        h('div', { className: 'ymc-segment' }, allowedViews.map((v) => h('button', {
+          key: v, type: 'button', role: 'tab', id: 'ymc-view-' + v, 'aria-selected': areaView === v,
+          className: areaView === v ? 'on' : '',
+          onClick: () => { if (v === areaView) return; setViewArea(v); setSelectedId(null); setMaintOpen(false); setPage(1); setBrowsing(false); setQuery(''); setDebouncedQuery(''); setKind('all'); setTopic('all'); setOnlyUsed(false) },
+        }, v === 'companion' ? '陪伴记忆' : (v === 'work' ? '工作记忆' : '共享记忆')))),
+        h('span', { className: 'ymc-view-note' }, viewHint))
       return h('div', { className: 'ymc-page' },
-        h(PageHead, { eyebrow: '书架 · 长期记忆', title: '记忆图书馆', desc: modeHint }),
+        h(PageHead, { eyebrow: '书架 · 长期记忆', title: '记忆图书馆', desc: viewHint + ' ' + modeHint }),
         h('div', { className: 'ymc-stats' },
           h('div', { className: 'ymc-stat' }, h('b', null, counts.total), h('span', null, '在架长期卡')),
-          h('div', { className: 'ymc-stat' }, h('b', null, counts.anchors), h('span', null, '锚点卡 · ' + counts.knowledge + ' 条知识')),
+          h('div', { className: 'ymc-stat' }, h('b', null, counts.anchors), h('span', null, '记忆卡 · ' + counts.knowledge + ' 条知识')),
           h('div', { className: 'ymc-stat' }, h('b', null, counts.used), h('span', null, '真被用过')),
           h('div', { className: 'ymc-stat' }, h('b', null, counts.topics), h('span', null, '主题书架'))),
+        viewTabs,
         modeTabs,
         h('div', { id: 'ymc-library-books', role: 'tabpanel', 'aria-labelledby': 'ymc-mode-books', hidden: viewMode !== 'books' },
           toolbar,
           wantsCatalog ? catalogView : overviewView),
-        viewMode === 'stars' ? h('div', { id: 'ymc-library-stars', role: 'tabpanel', 'aria-labelledby': 'ymc-mode-stars' }, h(StarMap, { version, onOpen: (id) => setSelectedId(id) })) : null,
-        viewMode === 'time' ? h('div', { id: 'ymc-library-time', role: 'tabpanel', 'aria-labelledby': 'ymc-mode-time' }, h(Timeline, { version, onOpen: (id) => setSelectedId(id) })) : null,
-        selectedId ? h(CardDialog, { id: selectedId, version, notify, bump, onClose: () => setSelectedId(null) }) : null,
-        maintOpen ? h(MaintenanceCenter, { version, notify, bump, onClose: () => setMaintOpen(false) }) : null)
+        viewMode === 'stars' ? h('div', { id: 'ymc-library-stars', role: 'tabpanel', 'aria-labelledby': 'ymc-mode-stars' }, h(StarMap, { version, view: areaView, onOpen: (id) => setSelectedId(id) })) : null,
+        selectedId ? h(CardDialog, { id: selectedId, version, view: areaView, activeMode, notify, bump, onClose: () => setSelectedId(null) }) : null,
+        maintOpen ? h(MaintenanceCenter, { version, view: areaView, notify, bump, onClose: () => setMaintOpen(false) }) : null)
     }
 
-    /* ------------------------------------------------------------ 图书馆可视化：星图 / 时间线 */
+    /* ------------------------------------------------------------ 图书馆可视化：主题星图 */
     const STAR_TAU = Math.PI * 2
     const STAR_GOLDEN = Math.PI * (3 - Math.sqrt(5))
     const STAR_ANCHOR = [255, 216, 148]
     const STAR_KNOW = [158, 212, 255]
-    // 星域后方的“呼吸雾”：暖金锚点多的团偏琥珀—暮玫瑰，冷蓝知识多的团偏银蓝—深靛蓝。
+    // 星图颜色按归属分：陪伴暖金、工作冷蓝、共享月白淡紫；种类改由圆点/菱形区分。
+    const STAR_TONE_RGB = {
+      companion: STAR_ANCHOR,
+      work: [126, 196, 255],
+      shared: [224, 205, 255],
+      memory: STAR_ANCHOR,
+      knowledge: STAR_KNOW,
+    }
+    const STAR_BUCKETS = ['companion', 'work', 'shared']
+    function starBucket(card) {
+      const b = card && card.modeBucket
+      return b === 'companion' || b === 'work' || b === 'shared' ? b : null
+    }
+    function starToneOf(card) {
+      if (typeof card === 'string') {
+        if (card === 'knowledge') return 'knowledge'
+        if (card === 'anchor') return 'memory'
+        return STAR_TONE_RGB[card] ? card : 'memory'
+      }
+      return starBucket(card) || (card && card.kind === 'knowledge' ? 'knowledge' : 'memory')
+    }
+    function starToneRgb(cardOrTone) {
+      if (typeof cardOrTone === 'string' && STAR_TONE_RGB[cardOrTone]) return STAR_TONE_RGB[cardOrTone]
+      return STAR_TONE_RGB[starToneOf(cardOrTone)] || STAR_ANCHOR
+    }
+    function starBucketLabel(bucket) {
+      return bucket === 'companion' ? '陪伴卡' : (bucket === 'work' ? '工作卡' : (bucket === 'shared' ? '共享卡' : ''))
+    }
+    // 星域后方的“呼吸雾”：旧数据仍按暖金锚点/冷蓝知识；带归属的卡按陪伴/工作/共享三色取雾。
     // 只用低透明度的宽椭圆软雾，不盖星核、不碰标签；一组主雾加一缕偏心的薄雾，让每片夜色有方向感。
     const STAR_MIST = {
       warm: {
@@ -515,21 +928,22 @@ window.__ModuleLoader__.load({
       cool: {
         main: 0.108, wisp: 0.047,
         stops: [[0, [139, 198, 246], 1], [0.38, [95, 157, 235], 0.64], [0.7, [70, 115, 207], 0.28], [1, [43, 66, 151], 0]]
+      },
+      companion: {
+        main: 0.108, wisp: 0.047,
+        stops: [[0, [255, 173, 118], 1], [0.38, [231, 135, 122], 0.64], [0.7, [165, 108, 148], 0.28], [1, [99, 79, 150], 0]]
+      },
+      work: {
+        main: 0.108, wisp: 0.047,
+        stops: [[0, [120, 190, 255], 1], [0.38, [82, 148, 240], 0.64], [0.7, [60, 106, 205], 0.28], [1, [38, 58, 145], 0]]
+      },
+      shared: {
+        main: 0.108, wisp: 0.047,
+        stops: [[0, [228, 207, 255], 1], [0.38, [188, 160, 244], 0.64], [0.7, [134, 108, 208], 0.28], [1, [74, 57, 146], 0]]
       }
     }
     const STAR_MAP_W = 1500
     const STAR_MAP_H = 1000
-    const TIMELINE_H = 340
-    // 时间线不是另一张星图：这里把历次真实入馆日铺成一条缓慢流动的星河。
-    // 河床的细尘只是极淡的氛围底纹，不参与命中、点击或计数；会发光的日团全部来自真实卡片。
-    const TIMELINE_MOTES = (() => {
-      const rnd = starRng(0x71E1D0E5)
-      return Array.from({ length: 220 }, () => ({
-        x: rnd(), spread: (rnd() + rnd() + rnd() - 1.5) / 1.5,
-        size: rnd() < 0.76 ? 1 : (rnd() < 0.92 ? 1.5 : 2),
-        tone: rnd(), alpha: 0.10 + rnd() * 0.28, speed: 0.55 + rnd() * 0.9, phase: rnd() * STAR_TAU,
-      }))
-    })()
     const STAR_ZOOM_MIN = 0.8
     const STAR_ZOOM_MAX = 2.4
     const STAR_PAN_X_MAX = 1300
@@ -562,89 +976,51 @@ window.__ModuleLoader__.load({
         temperature: warm > cool ? 'warm' : (cool > warm ? 'cool' : 'balanced')
       }
     }
-    // 一天的星色也只看真实卡片：锚点暖金、知识冷蓝，按张数混合；大小/浓淡随当天卡数温和增长。
-    function timelineMood(day) {
-      const profile = starMistProfile(day)
-      const total = profile.warmCount + profile.coolCount
-      const items = (day && Array.isArray(day.items)) ? day.items : []
-      const used = items.filter((c) => Number(c.used) > 0).length
-      const strength = total ? starClamp(Math.sqrt(total) / Math.sqrt(60), 0.28, 1) * (1 + 0.06 * used / total) : 0
-      const rgb = total
-        ? STAR_ANCHOR.map((v, i) => Math.round(v * profile.warmShare + STAR_KNOW[i] * profile.coolShare))
-        : STAR_ANCHOR.slice()
-      return { key: day && day.key || '', ...profile, total, used, strength, rgb }
-    }
-    function timelineDayAura(ctx, center, mood, activeOn, time, calm) {
-      if (!mood || !(mood.total > 0) || !center || !(center.r > 0)) return
-      const seam = ((starRand(mood.key + 'tm') % 1000) / 1000) * STAR_TAU
-      const breath = calm ? 1 : 0.94 + 0.06 * Math.sin(time * 0.0004 + seam)
-      const rx = Math.max(52, center.r * 2.72 + 16)
-      const ry = Math.max(34, center.r * 1.5 + 13)
-      const base = activeOn ? 0.30 : 0.185
-      const lift = (activeOn ? 1.25 : 0.94) * (0.70 + 0.30 * mood.strength) * breath
-      for (const [temperature, share] of [['warm', mood.warmShare], ['cool', mood.coolShare]]) {
-        if (!(share > 0.0001)) continue
-        const alpha = base * share * lift
-        const stops = STAR_MIST[temperature].stops
-        ctx.save()
-        ctx.translate(center.x, center.y)
-        ctx.scale(rx, ry)
-        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-        for (const stop of stops) g.addColorStop(stop[0], starRgba(stop[1], Number((alpha * stop[2]).toFixed(4))))
-        ctx.fillStyle = g
-        ctx.beginPath()
-        ctx.arc(0, 0, 1, 0, STAR_TAU)
-        ctx.fill()
-        ctx.restore()
+    // 星图里带归属的卡按陪伴/工作/共享三种色调铺雾；旧数据（没有 modeBucket）返回 null，继续走原来的暖/冷配方。
+    function starBucketProfile(cluster) {
+      if (!cluster) return null
+      let counts = { companion: 0, work: 0, shared: 0 }
+      const bc = cluster.bucketCounts
+      if (bc && (Number(bc.companion) + Number(bc.work) + Number(bc.shared)) > 0) {
+        counts = { companion: Number(bc.companion) || 0, work: Number(bc.work) || 0, shared: Number(bc.shared) || 0 }
+      } else {
+        const items = (cluster.items && cluster.items.length) ? cluster.items : ((cluster.stars || []).map((s) => s.card || s).filter(Boolean))
+        let hasBucket = false
+        for (const item of items) {
+          const b = starBucket(item)
+          if (!b) continue
+          hasBucket = true
+          counts[b] += 1
+        }
+        if (!hasBucket) return null
       }
-    }
-    function drawTimelineAtmosphere(ctx, W, H, baseY, time, calm) {
-      // 像暮色将尽、天快亮的夜空：上方一点紫蓝，河面附近偏月白与暖烬色。
-      const veil = ctx.createLinearGradient(0, 0, 0, H)
-      veil.addColorStop(0, 'rgba(46,33,82,.30)')
-      veil.addColorStop(0.42, 'rgba(24,42,82,.12)')
-      veil.addColorStop(0.78, 'rgba(39,35,76,.15)')
-      veil.addColorStop(1, 'rgba(4,9,21,.34)')
-      ctx.fillStyle = veil
-      ctx.fillRect(0, 0, W, H)
-      const haze = ctx.createLinearGradient(0, baseY - 118, 0, baseY + 56)
-      haze.addColorStop(0, 'rgba(96,128,204,0)')
-      haze.addColorStop(0.32, 'rgba(112,148,216,.05)')
-      haze.addColorStop(0.58, 'rgba(172,158,211,.065)')
-      haze.addColorStop(0.8, 'rgba(255,204,145,.042)')
-      haze.addColorStop(1, 'rgba(255,204,145,0)')
-      ctx.fillStyle = haze
-      ctx.fillRect(0, baseY - 118, W, 174)
-      const clouds = [
-        { x: W * 0.14, y: baseY - 46, rx: Math.min(W * 0.46, 460), ry: 118, rgb: [128, 180, 245], a: 0.075 },
-        { x: W * 0.51, y: baseY - 18, rx: Math.min(W * 0.42, 430), ry: 95, rgb: [171, 151, 227], a: 0.058 },
-        { x: W * 0.84, y: baseY - 42, rx: Math.min(W * 0.46, 470), ry: 124, rgb: [255, 187, 133], a: 0.082 },
-      ]
-      for (const cloud of clouds) {
-        const g = ctx.createRadialGradient(cloud.x, cloud.y, 0, cloud.x, cloud.y, cloud.rx)
-        g.addColorStop(0, starRgba(cloud.rgb, cloud.a))
-        g.addColorStop(0.48, starRgba(cloud.rgb, Number((cloud.a * 0.42).toFixed(4))))
-        g.addColorStop(1, starRgba(cloud.rgb, 0))
-        ctx.save()
-        ctx.translate(cloud.x, cloud.y)
-        ctx.scale(1, cloud.ry / cloud.rx)
-        ctx.translate(-cloud.x, -cloud.y)
-        ctx.fillStyle = g
-        ctx.fillRect(cloud.x - cloud.rx, cloud.y - cloud.rx, cloud.rx * 2, cloud.rx * 2)
-        ctx.restore()
-      }
-      for (const d of TIMELINE_MOTES) {
-        const lane = (((d.x * W + (calm ? 0 : time * 0.0045 * d.speed)) % (W + 24)) + (W + 24)) % (W + 24) - 12
-        const bend = -Math.sin(d.x * Math.PI * 1.17) * 13
-        const y = baseY - 34 + bend + d.spread * (62 + 8 * Math.sin(d.x * STAR_TAU * 1.4))
-        const twinkle = calm ? 0.72 : 0.62 + 0.38 * Math.sin(time * 0.0006 * d.speed + d.phase)
-        const rgb = d.tone < 0.42 ? [159, 208, 255] : (d.tone < 0.78 ? [221, 204, 239] : [255, 224, 170])
-        ctx.fillStyle = starRgba(rgb, Number((d.alpha * twinkle).toFixed(3)))
-        ctx.fillRect(lane, y, d.size, d.size)
+      const total = counts.companion + counts.work + counts.shared
+      if (!(total > 0)) return null
+      const dominant = counts.companion >= counts.work && counts.companion >= counts.shared
+        ? 'companion' : (counts.work >= counts.shared ? 'work' : 'shared')
+      return {
+        total, counts, companionShare: counts.companion / total, workShare: counts.work / total, sharedShare: counts.shared / total,
+        temperature: dominant,
       }
     }
     // 雾层配方是纯函数：画布只负责按椭圆渐变上色，测试可直接核对暖团/冷团/混居团的温度、力度和稳定性。
     function starMistLayers(cluster) {
+      const bucketProfile = starBucketProfile(cluster)
+      if (bucketProfile) {
+        const seed = cluster && Number.isFinite(cluster.seed) ? cluster.seed >>> 0 : starRand(cluster && cluster.name || '')
+        const baseAngle = ((seed % 1440) / 1440) * STAR_TAU
+        const layers = []
+        const shares = { companion: bucketProfile.companionShare, work: bucketProfile.workShare, shared: bucketProfile.sharedShare }
+        ;['companion', 'work', 'shared'].forEach((temperature, index) => {
+          const share = shares[temperature]
+          if (!(share > 0.0001)) return
+          const angle = baseAngle + index * 1.31
+          layers.push({ temperature, share, alpha: STAR_MIST[temperature].main, dx: Math.cos(angle) * 0.10, dy: Math.sin(angle) * 0.08, rx: 3.46, ry: 2.50, rot: angle * 0.73 + 0.18 })
+          const wispAngle = angle + 2.08 + index * 0.58
+          layers.push({ temperature, share, alpha: STAR_MIST[temperature].wisp, dx: Math.cos(wispAngle) * 0.60, dy: Math.sin(wispAngle) * 0.43, rx: 2.12, ry: 1.46, rot: wispAngle + 0.82 })
+        })
+        return layers
+      }
       const profile = starMistProfile(cluster)
       const seed = cluster && Number.isFinite(cluster.seed) ? cluster.seed >>> 0 : starRand(cluster && cluster.name || '')
       const baseAngle = ((seed % 1440) / 1440) * STAR_TAU
@@ -737,7 +1113,7 @@ window.__ModuleLoader__.load({
       return Array.from({ length: 150 }, () => ({ x: rnd(), y: rnd(), size: rnd() < 0.86 ? 1 : 1.5, a: 0.14 + rnd() * 0.42, speed: 0.35 + rnd() * 1.1, phase: rnd() * STAR_TAU }))
     })()
     // 总星图不只让人“拍照”时好看：在主题星团的后面，也养一小群会随夜风慢慢漂移的星尘。
-    // 它们只是气氛，不是卡、不算数、不参与命中；总数控制在 48，颜色沿用时间线河面碎光的冷蓝、月紫、暖金。
+    // 它们只是气氛，不是卡、不算数、不参与命中；总数控制在 48，颜色沿用星图的冷蓝、月紫、暖金。
     const STAR_DRIFT_TINTS = [[159, 208, 255], [221, 204, 239], [255, 224, 170]]
     const STAR_DRIFT_MOTES = (() => {
       const rnd = starRng(0x57A7D057)
@@ -811,10 +1187,12 @@ window.__ModuleLoader__.load({
       ctx.restore()
     }
     const STAR_SPRITES = new Map()
-    function starSprite(kind, weight, aura) {
-      const key = (kind === 'knowledge' ? 'k' : 'a') + weight + (aura ? 'A' : 'S')
+    function starSprite(card, weight, aura) {
+      const tone = starToneOf(card)
+      const kind = (typeof card === 'string' ? card : (card && card.kind)) === 'knowledge' ? 'knowledge' : 'anchor'
+      const key = tone + ':' + kind + weight + (aura ? 'A' : 'S')
       if (STAR_SPRITES.has(key)) return STAR_SPRITES.get(key)
-      const rgb = starRgb(kind)
+      const rgb = starToneRgb(tone)
       const base = [1.05, 1.3, 1.6, 2.0, 2.55][weight - 1]
       const radius = aura ? base * 6.4 : base * 2.65
       const size = Math.ceil(radius * 2)
@@ -841,7 +1219,16 @@ window.__ModuleLoader__.load({
       }
       g.fillStyle = grad
       g.beginPath()
-      g.arc(center, center, radius, 0, STAR_TAU)
+      if (!aura && kind === 'knowledge') {
+        // 知识卡用菱形星核，颜色仍跟随归属；记忆卡保持圆形星核。
+        g.moveTo(center, center - radius)
+        g.lineTo(center + radius * 0.86, center)
+        g.lineTo(center, center + radius)
+        g.lineTo(center - radius * 0.86, center)
+        g.closePath()
+      } else {
+        g.arc(center, center, radius, 0, STAR_TAU)
+      }
       g.fill()
       const sprite = { canvas: cv, size, base }
       STAR_SPRITES.set(key, sprite)
@@ -935,9 +1322,16 @@ window.__ModuleLoader__.load({
         // 大主题给足星域留白：半径随数量平缓增长，避免197张的前几大主题挤成实心光团。
         const cloudR = Math.max(26, 18.5 * Math.sqrt(ordered.length) + 8)
         const labelW = Math.max(48, (name.length * 15.5) + (String(ordered.length).length * 8) + 16)
-        const knowledge = ordered.filter((c) => c.kind === 'knowledge').length
-        const anchors = ordered.length - knowledge
-        return { name, items: ordered, count: ordered.length, cloudR, cool: knowledge > ordered.length / 2, warmCount: anchors, coolCount: knowledge, keepR: Math.max(cloudR + 24, labelW / 2 + 10), seed: starRand(name), cx: W / 2, cy: H / 2 }
+      const knowledge = ordered.filter((c) => c.kind === 'knowledge').length
+      const anchors = ordered.length - knowledge
+      const bucketCounts = { companion: 0, work: 0, shared: 0 }
+      for (const c of ordered) { const b = starBucket(c); if (b) bucketCounts[b] += 1 }
+      const bucketTotal = bucketCounts.companion + bucketCounts.work + bucketCounts.shared
+      const dominantTone = bucketTotal
+        ? (bucketCounts.companion >= bucketCounts.work && bucketCounts.companion >= bucketCounts.shared
+          ? 'companion' : (bucketCounts.work >= bucketCounts.shared ? 'work' : 'shared'))
+        : (knowledge > ordered.length / 2 ? 'cool' : 'warm')
+      return { name, items: ordered, count: ordered.length, cloudR, cool: knowledge > ordered.length / 2, warmCount: anchors, coolCount: knowledge, bucketCounts, dominantTone, keepR: Math.max(cloudR + 24, labelW / 2 + 10), seed: starRand(name), cx: W / 2, cy: H / 2 }
       }).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'))
       const n = Math.max(1, clusters.length)
       clusters.forEach((c, i) => {
@@ -1064,7 +1458,7 @@ window.__ModuleLoader__.load({
         if ((touch.get(edge.a) || 0) >= 2 || (touch.get(edge.b) || 0) >= 2) continue
         touch.set(edge.a, (touch.get(edge.a) || 0) + 1)
         touch.set(edge.b, (touch.get(edge.b) || 0) + 1)
-        picked.push({ a: edge.a, b: edge.b, phase: edge.roll, period: 3300 + Math.round(edge.roll * 1500), duty: 0.56, rgb: starRgb(cluster.stars[edge.a].card.kind) })
+        picked.push({ a: edge.a, b: edge.b, phase: edge.roll, period: 3300 + Math.round(edge.roll * 1500), duty: 0.56, rgb: starToneRgb(cluster.stars[edge.a].card) })
       }
       return picked.sort((x, y) => x.a - y.a || x.b - y.b)
     }
@@ -1077,75 +1471,10 @@ window.__ModuleLoader__.load({
       const alpha = Math.pow(Math.sin(Math.PI * u), 0.8)
       return alpha > 0.001 ? { t, alpha } : null
     }
-    function starDayKey(d) {
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
-    }
-    function buildTimeline(cards) {
-      const raw = new Map()
-      let skipped = 0
-      for (const card of cards || []) {
-        const d = new Date(card.createdAt)
-        if (!Number.isFinite(d.getTime())) { skipped++; continue }
-        const key = starDayKey(d)
-        if (!raw.has(key)) raw.set(key, { key, date: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12), items: [] })
-        raw.get(key).items.push(card)
-      }
-      const keys = [...raw.keys()].sort()
-      const days = []
-      if (keys.length) {
-        const first = raw.get(keys[0]).date
-        const last = raw.get(keys[keys.length - 1]).date
-        let current = new Date(first.getFullYear(), first.getMonth(), first.getDate(), 12)
-        for (let guard = 0; current <= last && guard < 4000; guard++) {
-          const key = starDayKey(current)
-          const items = raw.has(key) ? raw.get(key).items.sort((a, b) => starWeight(b.weight) - starWeight(a.weight) || (b.used || 0) - (a.used || 0) || String(a.title).localeCompare(String(b.title), 'zh')) : []
-          const m = current.getMonth() + 1
-          const d = current.getDate()
-          days.push({ key, short: m + '/' + d, full: current.getFullYear() + ' 年 ' + m + ' 月 ' + d + ' 日', weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][current.getDay()], items })
-          current = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1, 12)
-        }
-      }
-      return { days, skipped }
-    }
-    function timelineGeometry(days, avail) {
-      const gap = 27
-      const pad = 42
-      const baseY = TIMELINE_H - 54
-      const natural = days.map((d) => {
-        const n = d.items.length
-        return { r: n === 0 ? 0 : Math.min(96, Math.max(14, 5 * Math.sqrt(n) + 6)) }
-      })
-      const used = natural.reduce((sum, d) => sum + d.r * 2, 0)
-      const span = Math.max(1, avail || 0)
-      const extra = days.length > 1 ? Math.max(0, span - pad * 2 - used - gap * (days.length - 1)) / (days.length - 1) : 0
-      const step = gap + extra
-      let x = pad
-      const centers = []
-      for (let i = 0; i < days.length; i++) {
-        const r = natural[i].r
-        if (i === 0) x = pad + r
-        else x += natural[i - 1].r + r + step
-        const cy = baseY - 22 - r
-        const phase = ((starRand(days[i].key + 'day') % 1000) / 1000) * STAR_TAU
-        const spread = Math.max(0, r - 8.5)
-        // 每一天有自己的星形：用卡片 id 做稳定哈希，在当天星团半径内自然撒点并略微向中心聚拢；同心螺旋的整齐刻度会丢掉星河感。
-        const shapeX = 0.90 + ((starRand(days[i].key + 'tx') % 1000) / 1000) * 0.12
-        const shapeY = 0.78 + ((starRand(days[i].key + 'ty') % 1000) / 1000) * 0.20
-        const stars = r > 0 ? days[i].items.map((card) => {
-          const unit = (starRand(card.id + 'tr') % 100000) / 100000
-          const ratio = Math.pow(unit, 0.58) * (0.88 + ((starRand(card.id + 'tj') % 1000) / 1000) * 0.12)
-          const angle = ((starRand(card.id + 'ta') % 100000) / 100000) * STAR_TAU + phase * 0.19
-          return { card, id: card.id, key: days[i].key, x: x + Math.cos(angle) * spread * shapeX * ratio, y: cy + Math.sin(angle) * spread * shapeY * ratio, phase: ((starRand(card.id + 'tp') % 10000) / 10000) * STAR_TAU }
-        }) : []
-        centers.push({ key: days[i].key, x, cy, r, baseY, stars })
-        x += r
-      }
-      const totalW = Math.max(span, days.length ? x + pad : pad * 2)
-      return { totalW, centers, baseY, byKey: new Map(centers.map((c) => [c.key, c])) }
-    }
-
-    function StarMap({ version, onOpen }) {
-      const res = useResource('/library/map', version)
+    function StarMap({ version, view, onOpen }) {
+      const mi = useModeStore()
+      const am = mi.mode === 'work' ? 'work' : 'companion'
+      const res = useResource('/library/map?view=' + encodeURIComponent(view || 'companion') + '&mode=' + am + (mi.sessionId ? '&sessionId=' + encodeURIComponent(mi.sessionId) : ''), version)
       const data = res.data
       const layout = useMemo(() => data ? buildStarLayout(data.cards) : null, [data])
       const [query, setQuery] = useState('')
@@ -1283,7 +1612,7 @@ window.__ModuleLoader__.load({
           }
           // 只有指针落在这一小片同主题邻星上：细线沿着已有近邻关系缓缓浮现，别的星域保持原来的安静。
           if (halo && halo.graph && haloMix > 0 && halo.graph.edges.length) {
-            const glow = hotCluster.cool ? '164,215,255' : '255,224,166'
+            const glow = starToneRgb(hot.card).join(',')
             const haloLight = focusOf(hotCluster)
             ctx.save()
             ctx.lineCap = 'round'
@@ -1361,7 +1690,7 @@ window.__ModuleLoader__.load({
               const neighbor = halo && halo.graph ? halo.graph.near.get(s.id) || 0 : 0
               const haloLift = Math.max(0, neighbor - (isHot ? 1 : 0)) * haloMix
               if (s.card.used > 0) {
-                const aura = starSprite(s.card.kind, w, true)
+                const aura = starSprite(s.card, w, true)
                 const breath = calm ? 0.68 : 0.65 + 0.16 * Math.sin(ms * 0.0017 + s.phase)
                 ctx.globalAlpha = starClamp(breath * starLight * (isMatch ? 1 : 0.10) * (isHot ? 1 + 0.08 * haloMix : 1 + 0.30 * haloLift), 0, 1)
                 const as = aura.size * Math.max(0.82, Math.sqrt(zoom))
@@ -1369,12 +1698,12 @@ window.__ModuleLoader__.load({
               }
               if (haloLift > 0) {
                 // 邻星不是生硬地换成更亮的颜色，而是先慢慢泛起一圈同色的柔光；原本用过、带光的星会更亮一点。
-                const haloAura = starSprite(s.card.kind, w, true)
+                const haloAura = starSprite(s.card, w, true)
                 ctx.globalAlpha = starClamp(0.58 * haloLift * starLight, 0, 1)
                 const hs = haloAura.size * Math.max(0.82, Math.sqrt(zoom)) * (0.94 + 0.14 * haloLift)
                 ctx.drawImage(haloAura.canvas, x - hs / 2, y - hs / 2, hs, hs)
               }
-              const sprite = starSprite(s.card.kind, w, false)
+              const sprite = starSprite(s.card, w, false)
               const tw = calm ? 0.94 : 0.88 + 0.12 * Math.sin(ms * 0.0011 * (0.78 + w * 0.08) + s.phase)
               ctx.globalAlpha = starClamp((isMatch ? (active ? 1.22 : 1) : 0.10) * starCoreAlpha(w) * tw * starLight * (isHot ? 1 + 0.28 * haloMix : 1 + 0.42 * haloLift), 0, 1)
               // sprite.size 是带柔光外圈的显示直径；直接按这个尺寸画，不能把它再压成 1.5px，否则星核会几乎看不见。
@@ -1430,7 +1759,7 @@ window.__ModuleLoader__.load({
             const w = starWeight(hot.card.weight)
             const base = [1.05, 1.3, 1.6, 2.0, 2.55][w - 1]
             const ring = Math.max(7, base * Math.max(0.8, Math.sqrt(zoom)) * 2.6)
-            ctx.strokeStyle = 'rgba(255,236,184,.92)'
+            ctx.strokeStyle = starRgba(starToneRgb(hot.card), 0.92)
             ctx.lineWidth = 1.3
             ctx.beginPath()
             ctx.arc(hx, hy, ring, 0, STAR_TAU)
@@ -1438,7 +1767,7 @@ window.__ModuleLoader__.load({
             const card = hot.card
             const lines = [
               { text: starClip(card.title, 24), font: '600 14px ' + STAR_FONT, color: '#fff2d8' },
-              { text: starClip(card.topic, 12) + ' · ' + (card.kind === 'knowledge' ? '知识' : '锚点') + ' · w' + starWeight(card.weight) + (card.used > 0 ? ' · 用过 ' + card.used + ' 次' : ''), font: '500 11.5px system-ui, sans-serif', color: 'rgba(208,222,242,.94)' },
+              { text: starClip(card.topic, 12) + ' · ' + (card.kind === 'knowledge' ? '知识卡' : '记忆卡') + (starBucketLabel(card.modeBucket) ? ' · ' + starBucketLabel(card.modeBucket) : '') + ' · w' + starWeight(card.weight) + (card.used > 0 ? ' · 用过 ' + card.used + ' 次' : ''), font: '500 11.5px system-ui, sans-serif', color: 'rgba(208,222,242,.94)' },
               { text: card.excerpt ? starClip(card.excerpt, 34) : '点一下，翻开这张卡。', font: '400 11px system-ui, sans-serif', color: 'rgba(188,201,222,.78)' },
             ]
             let tw = 0
@@ -1450,7 +1779,7 @@ window.__ModuleLoader__.load({
             bx = starClamp(bx, 8, cssW - bw - 8)
             const by = starClamp(hy - bh / 2, 8, cssH - bh - 8)
             ctx.fillStyle = 'rgba(9,17,31,.96)'
-            ctx.strokeStyle = 'rgba(244,210,146,.55)'
+            ctx.strokeStyle = starRgba(starToneRgb(hot.card), 0.55)
             ctx.lineWidth = 1
             ctx.beginPath()
             ctx.roundRect(bx, by, bw, bh, 10)
@@ -1607,9 +1936,9 @@ window.__ModuleLoader__.load({
       const focusedCluster = focusedTopic && layout ? layout.clusters.find((c) => c.name === focusedTopic) : null
       return h('div', { className: 'ymc-visual ymc-sky-wrap', 'data-testid': 'memory-star-map' },
         h('div', { className: 'ymc-visual-bar' },
-          h('div', { className: 'ymc-visual-intro' },
-            h('span', { className: 'ymc-visual-kicker' }, '主题星域 · 只读'),
-            h('p', null, '每颗星是一张长期卡。越亮越大，是它被记得越重；带光晕的，是真的被用过。')),
+            h('div', { className: 'ymc-visual-intro' },
+              h('span', { className: 'ymc-visual-kicker' }, '主题星域 · 只读'),
+              h('p', null, '每颗星是一张长期卡；颜色是归属（暖金=陪伴、冷蓝=工作、淡紫=共享），圆点=记忆卡、菱形=知识卡。越亮越大，是它被记得越重；带光晕的，是真的被用过。')),
           h('div', { className: 'ymc-visual-search' },
             h('label', { className: 'ymc-search ymc-sky-search' }, h('span', { 'aria-hidden': true }, '⌕'),
               h('input', { type: 'search', value: query, placeholder: '只照亮相关的星，比如：星空', 'aria-label': '在星图里找卡', onChange: (e) => { if (focusedRef.current) resetView(); hoverThemeRef.current = null; setQuery(e.target.value); setHoveredId(null); hoverRef.current = null; haloRef.current = null } })),
@@ -1617,17 +1946,20 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ymc-sky', ref: wrapRef },
           h('canvas', {
             ref: canvasRef, className: 'ymc-sky-canvas', tabIndex: 0, role: 'img',
-            'aria-label': '记忆主题星图：' + data.cards.length + ' 张长期卡分布在 ' + data.counts.topics + ' 个主题星域里。暖金色是锚点，冷蓝白色是知识；越亮越大权重越高，带光晕的卡真实被用过。点主题名可靠近那团星，点空白或按 Esc 回全景。指针在星图上时滚轮可缩放，移出后滚轮照常滚动页面。',
+            'aria-label': '记忆主题星图：' + data.cards.length + ' 张长期卡分布在 ' + data.counts.topics + ' 个主题星域里。颜色按归属：暖金是陪伴卡，冷蓝是工作卡，淡紫是共享卡；圆点是记忆卡，菱形是知识卡；越亮越大权重越高，带光晕的卡真实被用过。点主题名可靠近那团星，点空白或按 Esc 回全景。指针在星图上时滚轮可缩放，移出后滚轮照常滚动页面。',
             onPointerMove: onMove, onPointerDown: onDown, onPointerUp: onUp, onPointerCancel: () => { dragRef.current = null }, onPointerLeave: () => { if (!dragRef.current) { hoverRef.current = null; hoverThemeRef.current = null; setHoveredId(null) } },
             onKeyDown: (e) => { if (e.key === 'Escape' && (focusedRef.current || cameraRef.current)) { e.preventDefault(); e.stopPropagation(); resetView() } },
           }),
           focusedCluster ? h('div', { className: 'ymc-sky-focus', role: 'status', 'aria-live': 'polite' },
-            h('i', { 'aria-hidden': true, className: focusedCluster.cool ? 'cool' : 'warm' }),
+            h('i', { 'aria-hidden': true, className: focusedCluster.dominantTone || (focusedCluster.cool ? 'cool' : 'warm') }),
             h('span', null, '正在看 · ' + focusedCluster.name),
             h('small', null, focusedCluster.count + ' 张')) : null,
           h('div', { className: 'ymc-sky-legend', 'aria-hidden': true },
-            h('span', null, h('i', { className: 'ymc-legend-dot gold' }), '锚点卡'),
-            h('span', null, h('i', { className: 'ymc-legend-dot blue' }), '知识卡'),
+            h('span', null, h('i', { className: 'ymc-legend-dot companion' }), '陪伴卡'),
+            h('span', null, h('i', { className: 'ymc-legend-dot work' }), '工作卡'),
+            h('span', null, h('i', { className: 'ymc-legend-dot shared' }), '共享卡'),
+            h('span', null, '● 记忆卡'),
+            h('span', null, '◆ 知识卡'),
             h('span', null, '大小 / 明暗 = 权重'),
             h('span', null, '光晕 = 真被用过')),
           h('div', { className: 'ymc-sky-zoom', role: 'group', 'aria-label': '星图缩放与复位' },
@@ -1639,290 +1971,6 @@ window.__ModuleLoader__.load({
         ))
     }
 
-    function Timeline({ version, onOpen }) {
-      const res = useResource('/library/map', version)
-      const data = res.data
-      const built = useMemo(() => data ? buildTimeline(data.cards) : null, [data])
-      const days = built ? built.days : []
-      const [availW, setAvailW] = useState(0)
-      const [hoverKey, setHoverKey] = useState(null)
-      const [pinnedKey, setPinnedKey] = useState(null)
-      const [visibleCount, setVisibleCount] = useState(24)
-      const scrollerRef = useRef(null)
-      const canvasRef = useRef(null)
-      const geom = useMemo(() => timelineGeometry(days, availW), [days, availW])
-      const geomRef = useRef(null)
-      geomRef.current = geom
-      const calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-      const activeKey = hoverKey || pinnedKey || (days.length ? days[days.length - 1].key : null)
-      const activeDay = days.find((d) => d.key === activeKey) || null
-      const activeMood = activeDay ? timelineMood(activeDay) : null
-      const activeKeyRef = useRef(activeKey)
-      activeKeyRef.current = activeKey
-      const openRef = useRef(onOpen)
-      openRef.current = onOpen
-      useEffect(() => {
-        const sc = scrollerRef.current
-        if (!sc) return undefined
-        const measure = () => setAvailW(Math.max(280, Math.floor(sc.clientWidth)))
-        measure()
-        if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(measure); ro.observe(sc); return () => ro.disconnect() }
-        window.addEventListener('resize', measure)
-        return () => window.removeEventListener('resize', measure)
-      }, [data])
-      useEffect(() => { setVisibleCount(24) }, [activeKey])
-      useEffect(() => {
-        const sc = scrollerRef.current
-        if (!sc || !availW || !built || !built.days.length) return undefined
-        const id = requestAnimationFrame(() => { sc.scrollLeft = sc.scrollWidth })
-        return () => cancelAnimationFrame(id)
-      }, [availW > 0, built])
-      useEffect(() => {
-        const canvas = canvasRef.current
-        if (!canvas || !geom || !geom.totalW) return undefined
-        const ctx = canvas.getContext('2d')
-        const dpr = Math.min(2, window.devicePixelRatio || 1)
-        canvas.width = Math.round(geom.totalW * dpr)
-        canvas.height = Math.round(TIMELINE_H * dpr)
-        canvas.style.width = geom.totalW + 'px'
-        canvas.style.height = TIMELINE_H + 'px'
-        let raf = 0
-        const draw = (ms) => {
-          if (!canvas.isConnected) return
-          if (canvas.getClientRects().length === 0) { raf = requestAnimationFrame(draw); return }
-          const W = geom.totalW
-          const H = TIMELINE_H
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-          drawSkyBase(ctx, W, H, calm ? 0 : ms, calm)
-          const baseY = geom.baseY
-          const moods = new Map(days.map((d) => [d.key, timelineMood(d)]))
-          drawTimelineAtmosphere(ctx, W, H, baseY, calm ? 0 : ms, calm)
-          for (const d of days) {
-            const c = geom.byKey.get(d.key)
-            if (c && c.r) timelineDayAura(ctx, c, moods.get(d.key), d.key === activeKeyRef.current, calm ? 0 : ms, calm)
-          }
-          const active = activeKeyRef.current
-          const river = ctx.createLinearGradient(0, 0, W, 0)
-          river.addColorStop(0, 'rgba(144,180,238,.055)')
-          river.addColorStop(0.26, 'rgba(174,188,242,.15)')
-          river.addColorStop(0.5, 'rgba(228,197,180,.23)')
-          river.addColorStop(0.78, 'rgba(255,209,147,.31)')
-          river.addColorStop(1, 'rgba(255,198,124,.4)')
-          ctx.strokeStyle = river
-          ctx.lineWidth = 1.6
-          ctx.beginPath()
-          ctx.moveTo(0, baseY)
-          ctx.lineTo(W, baseY)
-          ctx.stroke()
-          ctx.strokeStyle = 'rgba(140,182,248,.07)'
-          ctx.lineWidth = 7
-          ctx.beginPath()
-          ctx.moveTo(0, baseY + 3.5)
-          ctx.lineTo(W, baseY + 3.5)
-          ctx.stroke()
-          ctx.strokeStyle = 'rgba(255,204,143,.045)'
-          ctx.lineWidth = 13
-          ctx.beginPath()
-          ctx.moveTo(0, baseY + 4)
-          ctx.lineTo(W, baseY + 4)
-          ctx.stroke()
-          // 水面上缓慢游走的只是一点点波光，不随卡片数量变化，也不代表任何记录。
-          for (let i = 0; i < 11; i++) {
-            const phase = calm ? (i + 0.5) / 11 : (((i / 11) + ms * 0.000016 * (0.78 + (i % 3) * 0.16)) % 1 + 1) % 1
-            const gx = 8 + phase * (W - 16)
-            const fade = Math.sin(Math.PI * phase)
-            const radius = 15 + (i % 4) * 7
-            const rgb = i % 3 === 0 ? '172,215,255' : '255,224,168'
-            const glint = ctx.createRadialGradient(gx, baseY, 0, gx, baseY, radius)
-            glint.addColorStop(0, 'rgba(' + rgb + ',' + (0.28 * fade).toFixed(4) + ')')
-            glint.addColorStop(0.42, 'rgba(' + rgb + ',' + (0.095 * fade).toFixed(4) + ')')
-            glint.addColorStop(1, 'rgba(' + rgb + ',0)')
-            ctx.fillStyle = glint
-            ctx.fillRect(gx - radius, baseY - radius, radius * 2, radius * 2)
-          }
-          for (const d of days) {
-            const c = geom.byKey.get(d.key)
-            if (!c.r) continue
-            const activeOn = d.key === active
-            const mood = moods.get(d.key) || timelineMood(d)
-            const rgb = mood.rgb || STAR_ANCHOR
-            const pulse = calm ? 1 : 0.92 + 0.08 * Math.sin(ms * 0.0013 + c.x * 0.018)
-            if (activeOn) {
-              const bw = Math.max(84, c.r * 2 + 42)
-              const top = c.cy - c.r - 34
-              const g = ctx.createLinearGradient(0, top, 0, baseY + 34)
-              g.addColorStop(0, starRgba(rgb, 0))
-              g.addColorStop(0.35, starRgba(rgb, Number((0.09 * pulse).toFixed(4))))
-              g.addColorStop(1, starRgba(rgb, 0))
-              ctx.fillStyle = g
-              ctx.beginPath()
-              ctx.roundRect(c.x - bw / 2, top, bw, baseY + 34 - top, 16)
-              ctx.fill()
-              // 光在河面上漾开一小圈，再沿星团外缘留一道会呼吸的双环。
-              ctx.save()
-              ctx.translate(c.x, baseY)
-              ctx.scale(Math.max(54, c.r * 2.15 + 20), Math.max(22, c.r * 0.92 + 12))
-              const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-              pool.addColorStop(0, starRgba(rgb, Number((0.24 * pulse).toFixed(4))))
-              pool.addColorStop(0.36, starRgba(rgb, Number((0.1 * pulse).toFixed(4))))
-              pool.addColorStop(1, starRgba(rgb, 0))
-              ctx.fillStyle = pool
-              ctx.beginPath()
-              ctx.arc(0, 0, 1, 0, STAR_TAU)
-              ctx.fill()
-              ctx.restore()
-              ctx.strokeStyle = starRgba(rgb, Number((0.19 * pulse).toFixed(4)))
-              ctx.lineWidth = 2.2
-              ctx.beginPath()
-              ctx.arc(c.x, c.cy, c.r + 8 + 2.2 * pulse, 0, STAR_TAU)
-              ctx.stroke()
-              ctx.strokeStyle = starRgba(rgb, 0.62)
-              ctx.lineWidth = 1.1
-              ctx.beginPath()
-              ctx.arc(c.x, c.cy, c.r + 6, 0, STAR_TAU)
-              ctx.stroke()
-            }
-            const stem = ctx.createLinearGradient(0, c.cy + c.r, 0, baseY)
-            stem.addColorStop(0, starRgba(rgb, activeOn ? 0.62 : 0.34))
-            stem.addColorStop(0.7, starRgba(rgb, activeOn ? 0.25 : 0.12))
-            stem.addColorStop(1, starRgba(rgb, 0.04))
-            ctx.strokeStyle = stem
-            ctx.lineWidth = activeOn ? 1.65 : 1
-            ctx.beginPath()
-            ctx.moveTo(c.x, c.cy + c.r)
-            ctx.lineTo(c.x, baseY)
-            ctx.stroke()
-            ctx.fillStyle = starRgba(rgb, activeOn ? 0.95 : 0.56)
-            ctx.beginPath()
-            ctx.arc(c.x, baseY, activeOn ? 2.50 : 1.7, 0, STAR_TAU)
-            ctx.fill()
-          }
-          for (const d of days) {
-            const c = geom.byKey.get(d.key)
-            if (!c.r) continue
-            const activeOn = d.key === active
-            for (const s of c.stars) {
-              const w = starWeight(s.card.weight)
-              const base = [1.05, 1.3, 1.6, 2.0, 2.55][w - 1]
-              const dim = active && !activeOn ? 0.60 : 1
-              if (s.card.used > 0) {
-                const aura = starSprite(s.card.kind, w, true)
-                const breath = calm ? 0.68 : 0.65 + 0.15 * Math.sin(ms * 0.0016 + s.phase)
-                ctx.globalAlpha = breath * dim
-                const as = aura.size * 0.86
-                ctx.drawImage(aura.canvas, s.x - as / 2, s.y - as / 2, as, as)
-              }
-              const sprite = starSprite(s.card.kind, w, false)
-              const tw = calm ? 0.95 : 0.87 + 0.13 * Math.sin(ms * 0.0012 * (0.8 + w * 0.08) + s.phase)
-              ctx.globalAlpha = starCoreAlpha(w) * tw * dim * (activeOn && active ? 1.12 : 1)
-              const ss = sprite.size * (activeOn && active ? 1.08 : 1)
-              ctx.drawImage(sprite.canvas, s.x - ss / 2, s.y - ss / 2, ss, ss)
-            }
-          }
-          ctx.globalAlpha = 1
-          for (const d of days) {
-            const c = geom.byKey.get(d.key)
-            const activeOn = d.key === active
-            const mood = moods.get(d.key) || timelineMood(d)
-            const rgb = mood.rgb || STAR_ANCHOR
-            const coolLead = mood.temperature === 'cool'
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'middle'
-            if (c.r) {
-              ctx.font = (activeOn ? '650 ' : '500 ') + (activeOn ? 12 : 11) + 'px ' + STAR_FONT
-              ctx.fillStyle = activeOn ? (coolLead ? 'rgba(214,239,255,.98)' : 'rgba(255,232,180,.98)') : 'rgba(222,232,247,.62)'
-              ctx.fillText(String(d.items.length), c.x, c.cy - c.r - 14)
-            }
-            // 没入馆的日子只留时间河上的微光刻度；只有亮过的日子或正被查看的那天才写日期，避免连续空白日挤成一团字。
-            if (!c.r) {
-              ctx.fillStyle = activeOn ? starRgba(rgb, 0.9) : 'rgba(164,186,222,.22)'
-              ctx.beginPath()
-              ctx.arc(c.x, baseY, activeOn ? 2 : 0.9, 0, STAR_TAU)
-              ctx.fill()
-              if (!activeOn) continue
-            }
-            ctx.font = (activeOn ? '650 ' : '500 ') + (activeOn ? 12.5 : 11.5) + 'px ' + STAR_FONT
-            if (activeOn) {
-              const tw = ctx.measureText(d.short).width
-              ctx.fillStyle = starRgba(rgb, coolLead ? 0.11 : 0.14)
-              ctx.strokeStyle = starRgba(rgb, coolLead ? 0.4 : 0.46)
-              ctx.lineWidth = 1
-              ctx.beginPath()
-              ctx.roundRect(c.x - tw / 2 - 10, baseY + 18, tw + 20, 25, 12)
-              ctx.fill()
-              ctx.stroke()
-            }
-            ctx.fillStyle = activeOn ? (coolLead ? '#dcf1ff' : '#ffe9b8') : (c.r ? 'rgba(210,222,240,.68)' : 'rgba(167,183,207,.34)')
-            ctx.fillText(d.short, c.x, baseY + 31)
-          }
-          raf = requestAnimationFrame(draw)
-        }
-        raf = requestAnimationFrame(draw)
-        return () => cancelAnimationFrame(raf)
-      }, [geom, calm])
-      const keyAt = (clientX) => {
-        const canvas = canvasRef.current
-        if (!canvas) return null
-        const rect = canvas.getBoundingClientRect()
-        const x = clientX - rect.left
-        let best = null
-        let dist = Infinity
-        for (const d of days) {
-          const c = geomRef.current.byKey.get(d.key)
-          const reach = Math.max(14, c.r + 7)
-          const dd = Math.abs(x - c.x)
-          if (dd <= reach && dd < dist) { best = d.key; dist = dd }
-        }
-        return best
-      }
-      const choose = (key, reveal) => {
-        setPinnedKey(key)
-        if (reveal && key) {
-          const sc = scrollerRef.current
-          const c = geom.byKey.get(key)
-          if (sc && c) { try { sc.scrollTo({ left: Math.max(0, c.x - sc.clientWidth / 2), behavior: 'smooth' }) } catch (_) { sc.scrollLeft = Math.max(0, c.x - sc.clientWidth / 2) } }
-        }
-      }
-      const movePin = (dir) => {
-        if (!days.length) return
-        let idx = days.findIndex((d) => d.key === (pinnedKey || activeKey))
-        if (idx < 0) idx = days.length - 1
-        idx = starClamp(idx + dir, 0, days.length - 1)
-        choose(days[idx].key, true)
-      }
-      if (!data) return h('div', { className: 'ymc-visual' }, res.error ? h(ErrorBox, { message: res.error, onRetry: res.reload }) : h(Loading, { text: '正在把这一个月铺成时间线…' }))
-      if (!days.length) return h('div', { className: 'ymc-visual' }, h(Empty, { mark: '时', title: '还没有可以排上时间线的卡', text: '等第一张长期卡入馆，第一颗光点就会亮。' }))
-      const shownItems = activeDay ? activeDay.items.slice(0, visibleCount) : []
-      return h('div', { className: 'ymc-visual ymc-time-wrap', 'data-testid': 'memory-timeline' },
-        h('div', { className: 'ymc-visual-bar' },
-          h('div', { className: 'ymc-visual-intro' },
-            h('span', { className: 'ymc-visual-kicker' }, '记忆时间线 · 只读'),
-            h('p', null, '把入馆的每一天收成一条星河：团的大小是当天的卡数，暖金与冷蓝照实混色。点一天看那天的光；点右上按钮或按左右方向键也能一天天走。')),
-          h('div', { className: 'ymc-visual-count' }, '最近点亮：' + activeDay.full + ' · ' + activeDay.weekday + ' · ' + activeDay.items.length + ' 张卡')),
-        h('div', { className: 'ymc-timeline-scroll', ref: scrollerRef },
-          h('canvas', {
-            ref: canvasRef, className: 'ymc-timeline-canvas', tabIndex: 0, role: 'img',
-            'aria-label': '记忆时间线：从 ' + days[0].full + ' 到 ' + days[days.length - 1].full + ' 共 ' + days.length + ' 天，汇成一条星河。有卡的日子是一团星，大小随当天卡数变化，暖金代表锚点、冷蓝代表知识。左右方向键切换日期，Home 和 End 到两头。',
-            onPointerMove: (e) => { const k = keyAt(e.clientX); if (k !== hoverKey) setHoverKey(k) },
-            onPointerLeave: () => setHoverKey(null),
-            onClick: (e) => { const k = keyAt(e.clientX); if (k) choose(k, false) },
-            onKeyDown: (e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); movePin(-1) } else if (e.key === 'ArrowRight') { e.preventDefault(); movePin(1) } else if (e.key === 'Home') { e.preventDefault(); choose(days[0].key, true) } else if (e.key === 'End') { e.preventDefault(); choose(days[days.length - 1].key, true) } },
-          })),
-        activeDay ? h('section', { className: 'ymc-daybook', 'aria-live': 'polite' },
-          h('div', { className: 'ymc-daybook-head' },
-            h('div', null, h('div', { className: 'ymc-eyebrow' }, activeDay.weekday + ' · ' + (hoverKey ? '正在看这一天' : '已点亮的一天')), h('h3', null, activeDay.full)),
-            h('span', null, activeDay.items.length ? '这一天入馆 ' + activeDay.items.length + ' 张' + (activeMood && activeMood.coolCount > 0 ? ' · 暖金 ' + activeMood.warmCount + ' / 冷蓝 ' + activeMood.coolCount : '') : '这天没有新入馆的卡')),
-          shownItems.length
-            ? h('div', { className: 'ymc-daybook-grid' }, shownItems.map((c) => h('button', { type: 'button', key: c.id, className: 'ymc-daybook-card ' + c.kind, onClick: () => { try { openRef.current && openRef.current(c.id) } catch (_) {} } },
-                h('span', { className: 'ymc-daybook-kind' }, c.kind === 'knowledge' ? '知' : '锚'), h('strong', null, c.title),
-                h('small', null, (c.topic || '未分类') + ' · w' + starWeight(c.weight) + (c.tone ? ' · ' + c.tone : '') + (c.used > 0 ? ' · 用过 ' + c.used + ' 次' : '')))))
-            : h('p', { className: 'ymc-overview-note' }, '这天空着，不是什么都没发生；只是那天没有单独写下一张长期卡。'),
-          activeDay.items.length > shownItems.length ? h('div', { className: 'ymc-daybook-more' },
-            h(Btn, { kind: 'secondary', small: true, onClick: () => setVisibleCount((n) => Math.min(activeDay.items.length, n + 24)) }, '再看 24 张'),
-            h('span', null, '已展开 ' + shownItems.length + ' / ' + activeDay.items.length + ' 张')) : null)
-          : null)
-    }
-
     const MAINT_LABELS = { edit: '编辑修订', archive: '归档', retire: '退役', restore: '恢复在役', rollback: '回退', 'schema-upgrade': '结构升级' }
     const CARD_STATUS = { active: '在役', archived: '已归档', retired: '已退役' }
     function uiRequestId() {
@@ -1930,9 +1978,109 @@ window.__ModuleLoader__.load({
     }
     function toneOptions() { return ['', '笑', '认真', '生气', '无奈', '撒娇'] }
 
-    function CardDialog({ id, version, onClose, notify, bump }) {
-      const res = useResource(id ? '/library/card?id=' + encodeURIComponent(id) : null, version)
-      const mt = useResource(id ? '/library/maintenance?cardId=' + encodeURIComponent(id) + '&limit=80' : null, version)
+    function CardStyleEditor({ card, notify, bump, onReload }) {
+      const bucket = card.modeBucket || 'shared'
+      const allowed = bucket === 'shared' ? ['companion', 'work'] : bucket === 'companion' ? ['companion'] : ['work']
+      const [pickedSide, setPickedSide] = useState(allowed[0] || 'companion')
+      const side = allowed.includes(pickedSide) ? pickedSide : allowed[0]
+      const [editing, setEditing] = useState(false)
+      const [draftTitle, setDraftTitle] = useState('')
+      const [draftBody, setDraftBody] = useState('')
+      const [reason, setReason] = useState('')
+      const [busy, setBusy] = useState('')
+      const [err, setErr] = useState('')
+      const variants = card.variants || {}
+      const v = variants[side] || {}
+      const latest = v.latest || null
+      const effective = v.effective || null
+      const staleOld = v.staleVersion || null
+      const state = v.status || 'original'
+      const stateLabel = state === 'applied' ? '已生效'
+        : state === 'stale' ? '已失效（原文变化，原文兜底）'
+          : state === 'revoked' ? '已撤回（原文兜底）'
+            : state === 'fallback' ? '文风账异常（原文兜底）'
+              : latest && latest.status === 'draft' ? '待核对（未生效，原文兜底）' : '无文风稿（原文兜底）'
+      const versionNo = effective ? effective.styleVersion : (v.styleVersion || (latest && latest.styleVersion) || 0)
+      const note = v.note || v.staleReason || ''
+      useEffect(() => { setEditing(false); setErr(''); setReason('') }, [side, card.id])
+      function begin() {
+        setDraftTitle((latest && latest.title) || (effective && effective.title) || (staleOld && staleOld.title) || card.title || '')
+        setDraftBody((latest && latest.body) || (effective && effective.body) || (staleOld && staleOld.body) || card.body || '')
+        setReason('')
+        setErr('')
+        setEditing(true)
+      }
+      async function stage(e) {
+        if (e && e.preventDefault) e.preventDefault()
+        if (busy) return
+        setBusy('stage'); setErr('')
+        try {
+          const r = await api('/mode/style/stage', { cardId: card.id, mode: side, title: draftTitle, body: draftBody, editor: '用户', reason: reason.trim() })
+          notify(r.message || '已登记待核对稿。')
+          setEditing(false); setReason(''); bump(); onReload()
+        } catch (e2) { setErr(String(e2 && e2.message ? e2.message : e2)) }
+        finally { setBusy('') }
+      }
+      async function setStatus(status, e) {
+        if (e && e.preventDefault) e.preventDefault()
+        if (busy) return
+        setBusy(status); setErr('')
+        try {
+          const r = await api('/mode/style/set', { cardId: card.id, mode: side, status, expectStyleVersion: latest ? latest.styleVersion : undefined, editor: '用户', reason: reason.trim() || (status === 'applied' ? '批准待核对稿生效' : '从界面撤回') })
+          notify(r.message || '已更新文风状态。')
+          setReason(''); bump(); onReload()
+        } catch (e2) { setErr(String(e2 && e2.message ? e2.message : e2)) }
+        finally { setBusy('') }
+      }
+      return h('div', { className: 'ymc-style-box', 'aria-label': bucket === 'shared' ? '共享记忆文风' : bucket === 'companion' ? '陪伴卡文风' : '工作卡文风' },
+        h('h4', null, bucket === 'shared' ? '同一份事实，两种口吻' : bucket === 'companion' ? '陪伴卡的呈现口吻' : '工作卡的呈现口吻'),
+        h('p', null, bucket === 'shared'
+          ? '共享卡原文只存一份，这里分别登记陪伴侧与工作侧的呈现文风。待核对稿不会进入召回；批准后才生效；原文变化时旧稿自动失效并原文兜底。'
+          : bucket === 'companion'
+            ? '这张陪伴卡原文只存一份；这里登记陪伴侧的呈现文风。待核对稿不会进入召回；批准后才生效；工作模式下不显示它的改写稿。'
+            : '这张工作卡原文只存一份；这里登记工作侧的呈现文风。待核对稿不会进入召回；批准后才生效；陪伴模式下不会显示工作卡。'),
+        allowed.length > 1 ? h('div', { className: 'ymc-segment', role: 'tablist', 'aria-label': '选择登记哪一侧的文风' },
+          allowed.map((m) => h('button', { key: m, type: 'button', role: 'tab', 'aria-selected': side === m, className: side === m ? 'on' : '', onClick: () => setPickedSide(m) }, m === 'companion' ? '陪伴侧文风' : '工作侧文风'))) : null,
+        h('div', { className: 'ymc-style-version' },
+          h('div', { className: 'ymc-style-version-main' },
+            h('strong', null, '当前状态：' + stateLabel + (versionNo ? ' · v' + versionNo : '')),
+            h('small', null, note || (latest ? ('署名 ' + (latest.editor || '未标') + (latest.reason ? ' · ' + latest.reason : '') + (latest.at ? ' · ' + fmtDate(latest.at, true) : '')) : '还没有登记过这一侧的口吻；当前按原文兜底展示。')),
+            state === 'stale' || state === 'fallback' ? h('small', null, '当前这一侧已回退到卡片原文；旧稿只留档，不进入召回。') : null),
+          latest && latest.status === 'draft' ? h('span', { className: 'ymc-badges' }, h('span', { className: 'ymc-badge style' }, '待核对'), h(Btn, { kind: 'primary', small: true, onClick: (e) => setStatus('applied', e), disabled: !!busy, busy: busy === 'applied' }, '批准生效')) : null,
+          latest && latest.status === 'applied' ? h('span', { className: 'ymc-badges' }, state === 'applied' ? h('span', { className: 'ymc-badge style' }, '已生效') : null, h(Btn, { kind: 'secondary', small: true, onClick: (e) => setStatus('revoked', e), disabled: !!busy, busy: busy === 'revoked' }, '撤回该侧文风')) : null),
+        effective ? h('details', null,
+          h('summary', null, '查看当前已生效文风稿 v' + effective.styleVersion),
+          h('div', { className: 'ymc-paper' }, h('strong', null, effective.title || card.title), h('br'), effective.body || '')) : null,
+        !effective && latest && (latest.title || latest.body) && latest.status !== 'draft' ? h('details', null,
+          h('summary', null, '查看' + (state === 'stale' ? '已失效旧稿' : latest.status === 'revoked' ? '已撤回稿' : '文风稿') + ' v' + latest.styleVersion),
+          h('div', { className: 'ymc-paper' }, h('strong', null, latest.title || card.title), h('br'), latest.body || '')) : null,
+        latest && latest.status === 'draft' && (latest.title || latest.body) ? h('details', null,
+          h('summary', null, '查看待核对稿 v' + latest.styleVersion),
+          h('div', { className: 'ymc-paper' }, h('strong', null, latest.title || card.title), h('br'), latest.body || '')) : null,
+        latest && latest.status === 'draft' && staleOld && (staleOld.title || staleOld.body) ? h('details', null,
+          h('summary', null, '查看已失效旧稿 v' + staleOld.styleVersion),
+          h('div', { className: 'ymc-paper' }, h('strong', null, staleOld.title || card.title), h('br'), staleOld.body || '')) : null,
+        effective && state === 'applied' ? h('p', null, '当前 ' + (side === 'companion' ? '陪伴模式' : '工作模式') + ' 读到的是这份已生效文风；事实源原文不会被这里覆盖。') : null,
+        err ? h('div', { className: 'ymc-form-error', role: 'alert' }, err) : null,
+        editing ? h('form', { className: 'ymc-style-editor', onSubmit: stage },
+          h('label', null, '这一侧的标题', h('input', { value: draftTitle, onChange: (e) => setDraftTitle(e.target.value), maxLength: 200 })),
+          h('label', null, '这一侧的正文（只改口吻，不改事实；事实源保持原样）', h('textarea', { value: draftBody, onChange: (e) => setDraftBody(e.target.value), maxLength: 4000 })),
+          h('label', null, '修订原因（可不填）', h('input', { value: reason, onChange: (e) => setReason(e.target.value), maxLength: 200 })),
+          h('div', { className: 'ymc-style-editor-actions' },
+            h(Btn, { kind: 'secondary', small: true, onClick: () => { if (!busy) { setEditing(false); setErr('') } }, disabled: !!busy }, '先不写'),
+            h(Btn, { kind: 'primary', small: true, type: 'submit', busy: busy === 'stage' }, '登记为待核对稿')),
+          h('p', null, '登记后不会立刻进入召回；核对无误后点“批准生效”。')) : null,
+        !editing ? h('div', { className: 'ymc-style-editor-actions' },
+          h(Btn, { kind: 'secondary', small: true, onClick: begin, disabled: !!busy }, latest ? '登记新版本' : '登记这一侧文风')) : null,
+        reason && !editing ? h('p', null, '批准/撤回时留一句原因：' + reason) : null)
+    }
+
+    function CardDialog({ id, version, view, activeMode, onClose, notify, bump }) {
+      const mi = useModeStore()
+      const am = mi.mode === 'work' ? 'work' : 'companion'
+      const q = 'view=' + encodeURIComponent(view || activeMode || am) + '&mode=' + am + (mi.sessionId ? '&sessionId=' + encodeURIComponent(mi.sessionId) : '')
+      const res = useResource(id ? '/library/card?id=' + encodeURIComponent(id) + '&' + q : null, version)
+      const mt = useResource(id ? '/library/maintenance?cardId=' + encodeURIComponent(id) + '&limit=80&' + q : null, version)
       const [editing, setEditing] = useState(false)
       const [draft, setDraft] = useState(null)
       const [busy, setBusy] = useState('')
@@ -1948,7 +2096,8 @@ window.__ModuleLoader__.load({
           res.error ? h(ErrorBox, { message: res.error, onRetry: res.reload }) : h(Loading, { text: '正在翻开这张卡…' }))
       }
       const fields = [
-        ['主题', card.topic], ['类型', card.kind === 'anchor' ? '锚点卡' : '知识条目'], ['权重', 'w' + card.weight + ' / 5'],
+        ['主题', card.topic], ['类型', card.kind === 'anchor' ? '记忆卡' : '知识条目'], ['归属', card.modeBucket === 'shared' ? '共享（两边可读）' : card.modeBucket === 'work' ? '工作' : card.modeBucket === 'companion' ? '陪伴' : null],
+        ['当前文风', card.styleStatus === 'applied' ? '已应用 v' + card.styleVersion : card.styleStatus === 'original' ? '原文' : card.styleFallback ? '原文兜底' : null], ['权重', 'w' + card.weight + ' / 5'],
         ['语气', card.tone || null], ['场景', card.scene || null], ['记录时间', fmtDate(card.createdAt)],
         ['来源', card.source || null], ['分区', card.section || null], ['标签', card.tag || null],
         ['何时适用', card.useWhen || null], ['何时不适用', card.notWhen || null], ['豁免', card.exemptFlag ? (card.exemptReason || '是') : null],
@@ -1960,7 +2109,9 @@ window.__ModuleLoader__.load({
 
       function beginEdit() {
         const d = {
-          title: card.title || '', body: card.body || '', weight: String(card.weight || 3), tone: card.tone || '',
+          title: card.sourceTitle !== undefined ? card.sourceTitle : (card.title || ''),
+          body: card.sourceBody !== undefined ? card.sourceBody : (card.body || ''),
+          weight: String(card.weight || 3), tone: card.tone || '',
           clues: (card.clues || []).join('，'), topic: card.rawTopic || '', scene: card.scene || '',
           section: card.section || '', tag: card.tag || '', source: card.source || '', useWhen: card.useWhen || '', notWhen: card.notWhen || '', note: '',
         }
@@ -2012,7 +2163,7 @@ window.__ModuleLoader__.load({
         const upd = (k) => (ev) => setDraft({ ...draft, [k]: ev.target.value })
         return h(Dialog, { title: '修订这张卡', subtitle: card.title + ' · 当前 rev ' + (live ? live.revision : '…'), onClose: () => { if (!busy) setEditing(false) }, wide: true, busy: !!busy },
           h('form', { className: 'ymc-maint-form', onSubmit: saveEdit, 'aria-label': '修订旧卡' },
-            h('p', { className: 'ymc-maint-hint' }, '只改文字和元数据；正文、权重等改动前的版本会先留在改前快照里。不用为了改一个错字重写整张卡。'),
+            h('p', { className: 'ymc-maint-hint' }, '这里改的是事实源原文与元数据；改动前的版本会先留在改前快照里。共享卡那两套口吻是单独的文风稿，不会被这里的改动覆盖；但原文变化后，旧文风稿需要重新核对或会失效。'),
             error ? h('div', { className: 'ymc-form-error', role: 'alert' }, error) : null,
             h(Field, { label: '标题', required: true, wide: true }, h('input', { id: 'ymc-maint-title', value: draft.title, onChange: upd('title'), maxLength: 200 })),
             h(Field, { label: '权重', required: true }, h('select', { id: 'ymc-maint-weight', value: draft.weight, onChange: upd('weight') }, [1, 2, 3, 4, 5].map((n) => h('option', { key: n, value: String(n) }, 'w' + n)))),
@@ -2057,9 +2208,10 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return h(Dialog, { title: card.title, subtitle: (card.kind === 'anchor' ? '锚点卡' : '知识条目') + ' · ' + card.id, onClose, wide: true },
-        h('div', { className: 'ymc-detail-tags' }, h(Tag, { tone: card.kind === 'anchor' ? 'amber' : 'blue' }, card.kind === 'anchor' ? '长期锚点' : '知识条目'), h(Tag, null, '权重 w' + card.weight), card.tone ? h(Tag, null, card.tone) : null, card.exemptFlag ? h(Tag, { tone: 'green' }, '豁免 · ' + (card.exemptReason || '是')) : null),
+      return h(Dialog, { title: card.title, subtitle: (card.kind === 'anchor' ? '记忆卡' : '知识条目') + ' · ' + card.id, onClose, wide: true },
+        h('div', { className: 'ymc-detail-tags' }, h(Tag, { tone: card.kind === 'anchor' ? 'amber' : 'blue' }, card.kind === 'anchor' ? '长期记忆卡' : '知识条目'), h(Tag, null, '权重 w' + card.weight), card.modeBucket === 'shared' ? h(Tag, { tone: 'green' }, '共享') : null, card.styleFallback ? h(Tag, { tone: 'amber' }, '原文兜底') : null, card.tone ? h(Tag, null, card.tone) : null, card.exemptFlag ? h(Tag, { tone: 'green' }, '豁免 · ' + (card.exemptReason || '是')) : null),
         h('div', { className: 'ymc-paper' }, card.body),
+        ((view === 'shared' && card.modeBucket === 'shared') || (card.modeBucket === 'companion' && view === 'companion') || (card.modeBucket === 'work' && view === 'work')) && card.variants ? h(CardStyleEditor, { card, notify, bump, onReload: () => { res.reload(); mt.reload() } }) : null,
         fields.length ? h('dl', { className: 'ymc-meta-grid' }, fields.map(([k, v]) => h('div', { key: k }, h('dt', null, k), h('dd', null, v)))) : null,
         (card.clues || []).length ? h('div', { className: 'ymc-detail-section' }, h('h4', null, '线索词'), h('div', { className: 'ymc-tags' }, card.clues.map((x) => h('span', { key: x, className: 'ymc-clue' }, x)))) : null,
         h('div', { className: 'ymc-detail-foot' },
@@ -2087,8 +2239,10 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ymc-dialog-actions' }, h(Btn, { kind: 'secondary', onClick: onClose }, '合上书')))
     }
 
-    function MaintenanceCenter({ version, notify, bump, onClose }) {
-      const res = useResource('/library/maintenance?limit=200', version)
+    function MaintenanceCenter({ version, view, notify, bump, onClose }) {
+      const mi = useModeStore()
+      const am = mi.mode === 'work' ? 'work' : 'companion'
+      const res = useResource('/library/maintenance?limit=200&view=' + encodeURIComponent(view || 'companion') + '&mode=' + am + (mi.sessionId ? '&sessionId=' + encodeURIComponent(mi.sessionId) : ''), version)
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
       const [restoreId, setRestoreId] = useState(null)
@@ -2263,7 +2417,7 @@ window.__ModuleLoader__.load({
         setFormError('')
         const errs = {}
         if (!title.trim()) errs.title = '标题不能为空。'
-        if (needsAnchor && !body.trim()) errs.body = '锚点卡正文不能为空。'
+        if (needsAnchor && !body.trim()) errs.body = '记忆卡正文不能为空。'
         if (needsKnowledge && !content.trim()) errs.content = '知识条目正文不能为空。'
         const w = Number(weight)
         if (!Number.isInteger(w) || w < 1 || w > 5) errs.weight = '权重需要是 1 到 5 的整数。'
@@ -2301,8 +2455,8 @@ window.__ModuleLoader__.load({
             c.kindHint === 'knowledge' && c.evidence ? h('p', { style: { marginTop: '8px', opacity: 0.82 } }, '这次经过：' + c.evidence) : null,
             c.kindHint === 'knowledge' ? h('p', { style: { marginTop: '8px', opacity: 0.78 } }, '这是干活时长出来的教训胚子，能不能入馆由你定：以后还用得上就收成知识卡，只对这一次有用就放下；如果这次没真教训，跳过它就行。') : null),
         h('div', { className: 'ymc-form-grid' },
-          h(Field, { label: '收成什么', wide: true, hint: '锚点卡适合记住一个人、一件事或一个约定；知识条目适合一条可复用的经验。' },
-            h('div', { className: 'ymc-kind-options' }, [['anchor', '锚点卡', '一段值得记住的经历或认识'], ['knowledge', '知识条目', '一条以后用得上的方法或道理'], ['both', '两边都收', '同一件事既作锚点，也提炼成知识']].map(([k, label, hint]) => h('button', { type: 'button', key: k, className: 'ymc-kind-btn' + (kind === k ? ' active' : ''), onClick: () => setKind(k), 'aria-pressed': kind === k }, h('strong', null, label), h('small', null, hint))))),
+          h(Field, { label: '收成什么', wide: true, hint: '记忆卡（原锚点卡）适合记住一个人、一件事或一个约定；知识条目适合一条可复用的经验。' },
+            h('div', { className: 'ymc-kind-options' }, [['anchor', '记忆卡', '一段值得记住的经历或认识'], ['knowledge', '知识条目', '一条以后用得上的方法或道理'], ['both', '两边都收', '同一件事既作记忆卡，也提炼成知识']].map(([k, label, hint]) => h('button', { type: 'button', key: k, className: 'ymc-kind-btn' + (kind === k ? ' active' : ''), onClick: () => setKind(k), 'aria-pressed': kind === k }, h('strong', null, label), h('small', null, hint))))),
           h(Field, { label: '标题', required: true, wide: true, error: fieldErrors.title }, h('input', { id: fid('title'), value: title, onChange: editField('title', setTitle), maxLength: 240, placeholder: '一句话说清要留什么' })),
           needsAnchor ? h(Field, { label: kind === 'both' ? '锚点正文' : '正文', required: true, wide: true, error: fieldErrors.body }, h('textarea', { id: fid('body'), value: body, onChange: editField('body', setBody), rows: 6 })) : null,
           needsKnowledge ? h(Field, { label: '知识正文', required: true, wide: true, hint: '写清道理本身，以后不看原对话也能用。', error: fieldErrors.content }, h('textarea', { id: fid('content'), value: content, onChange: editField('content', setContent), rows: 5 })) : null,
@@ -2344,7 +2498,7 @@ window.__ModuleLoader__.load({
             return h('article', { key: it.card.id, className: 'ymc-top-card' },
               h('div', { className: 'ymc-top-rank' }, String(i + 1).padStart(2, '0')),
               h('div', { className: 'ymc-top-main' },
-                h('div', { className: 'ymc-top-title' }, h('h4', null, it.card.title), h(Tag, { tone: it.card.kind === 'anchor' ? 'amber' : 'blue' }, it.card.kind === 'anchor' ? '锚点' : '知识'), it.card.exemptFlag ? h(Tag, { tone: 'green' }, '豁免') : null),
+                h('div', { className: 'ymc-top-title' }, h('h4', null, it.card.title), h(Tag, { tone: it.card.kind === 'anchor' ? 'amber' : 'blue' }, it.card.kind === 'anchor' ? '记忆卡' : '知识'), it.card.exemptFlag ? h(Tag, { tone: 'green' }, '豁免') : null),
                 h('div', { className: 'ymc-top-body' }, clip(it.card.body, 180)),
                 h('div', { className: 'ymc-top-meta' }, h('span', null, '主题：' + it.card.topic), h('span', null, '权重 w' + it.card.weight), hits ? h('span', { className: 'ymc-hitline' }, '命中：' + hits) : null),
                 h('div', { className: 'ymc-metrics' },
@@ -2395,6 +2549,7 @@ window.__ModuleLoader__.load({
     }
 
     function RecallBench({ notify }) {
+      const mi = useModeStore()
       const [query, setQuery] = useState('')
       const [result, setResult] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -2403,7 +2558,7 @@ window.__ModuleLoader__.load({
         if (e && e.preventDefault) e.preventDefault()
         if (!query.trim()) { setError('先写一句想试的话，再预演。'); return }
         setBusy(true); setError('')
-        try { setResult(await api('/preview', { query: query.trim() })) } catch (err) { setError(err.message); notify(err.message, 'error') } finally { setBusy(false) }
+      try { setResult(await api('/preview', { query: query.trim(), mode: mi.mode === 'work' ? 'work' : 'companion', ...(mi.sessionId ? { sessionId: mi.sessionId } : {}) })) } catch (err) { setError(err.message); notify(err.message, 'error') } finally { setBusy(false) }
       }
       let preview = null
       if (result !== null && result !== undefined) {
@@ -2426,8 +2581,21 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------ 挂念账 */
+    function noteStyleTags(item, isWork) {
+      const s = item && item.style
+      if (!s) return []
+      const tags = []
+      if (s.anyApplied) tags.push(h(Tag, { key: 'note-style', tone: isWork ? 'blue' : 'amber' }, '文风稿'))
+      if (s.stale) tags.push(h(Tag, { key: 'note-stale', tone: 'red' }, '原文兜底'))
+      else if (s.hasDraft) tags.push(h(Tag, { key: 'note-draft' }, '有新草稿'))
+      return tags
+    }
+
     function PendingLedger({ version, notify, bump }) {
-      const res = useResource('/pending', version)
+      const modeInfo = useModeStore()
+      const isWork = modeInfo.mode === 'work'
+      const mode = isWork ? 'work' : 'companion'
+      const res = useResource('/pending?mode=' + mode, version)
       const [title, setTitle] = useState('')
       const [body, setBody] = useState('')
       const [clues, setClues] = useState('')
@@ -2481,35 +2649,36 @@ window.__ModuleLoader__.load({
       if (res.error) return h('div', { className: 'ymc-page' }, h(ErrorBox, { message: res.error, onRetry: res.reload }))
       const open = res.data.open || []; const closed = res.data.closed || []; const pcounts = res.data.counts || { open: open.length, closed: closed.length }
       return h('div', { className: 'ymc-page' },
-        h(PageHead, { eyebrow: '有始有终的备忘录', title: '挂念账', desc: '当时想问、想说、想接着跟进的，先记在这儿；有了下文，回来补一个结果。' }),
-        h('div', { className: 'ymc-stats ymc-stats-3' }, h('div', { className: 'ymc-stat' }, h('b', null, pcounts.open), h('span', null, '还挂着')), h('div', { className: 'ymc-stat' }, h('b', null, pcounts.closed), h('span', null, '已有下文')), h('div', { className: 'ymc-stat ymc-stat-note' }, h('span', null, '它不是待办清单，也不是工作台——只是替你把没说完的话留着。'))),
+        h(PageHead, { eyebrow: isWork ? '有始有终的待续清单' : '有始有终的备忘录', title: isWork ? '挂念账 · 工作视角' : '挂念账', desc: isWork ? '同一份原始挂念账；已批准的工作文风稿按工作口吻显示，没有批准稿的条目保留原文。原文不改。' : '当时想问、想说、想接着跟进的，先记在这儿；有了下文，回来补一个结果。已批准的陪伴文风稿会按陪伴口吻显示。' }),
+        h('div', { className: 'ymc-stats ymc-stats-3' }, h('div', { className: 'ymc-stat' }, h('b', null, pcounts.open), h('span', null, isWork ? '待续' : '还挂着')), h('div', { className: 'ymc-stat' }, h('b', null, pcounts.closed), h('span', null, isWork ? '已有结论' : '已有下文')), h('div', { className: 'ymc-stat ymc-stat-note' }, h('span', null, isWork ? '工作模式显示工作文风稿；未登记或未批准的条目按原文兜底，原文不改写、不合并、不删减。' : '它不是待办清单，也不是工作台——只是替你把没说完的话留着；文风稿只是换副说法，原文仍在。'))),
+        res.data && res.data.styleWarning ? h('div', { className: 'ymc-inline-error ymc-inline-error-block', role: 'alert' }, res.data.styleWarning) : null,
         h('form', { className: 'ymc-panel ymc-pending-add', onSubmit: add },
-          h('div', { className: 'ymc-panel-head' }, h('h3', null, '记一件还挂着的'), h('small', null, '只写这一件，不用完整背景')),
+          h('div', { className: 'ymc-panel-head' }, h('h3', null, isWork ? '登记一件待续事项' : '记一件还挂着的'), h('small', null, isWork ? '写清事项与下一步，结论回来补' : '只写这一件，不用完整背景')),
           h('div', { className: 'ymc-form-grid' },
             h(Field, { label: '挂念', required: true, wide: true, error: titleError }, h('input', { id: 'ymc-pending-title', value: title, onChange: (e) => { pendingRequestId.current = ''; setTitle(e.target.value); if (titleError) setTitleError('') }, maxLength: 300, placeholder: '比如：下次问问他那天后来怎么样了' })),
             h(Field, { label: '补充说明', wide: true }, h('textarea', { id: 'ymc-pending-body', rows: 2, value: body, onChange: (e) => { pendingRequestId.current = ''; setBody(e.target.value) }, placeholder: '可以不填。写清为什么挂着、下次从哪接上。' })),
             h(Field, { label: '线索词', hint: '用逗号分开，可留空' }, h('input', { id: 'ymc-pending-clues', value: clues, onChange: (e) => { pendingRequestId.current = ''; setClues(e.target.value) }, placeholder: '话题，名字' }))),
           formError ? h('div', { className: 'ymc-inline-error', role: 'alert' }, formError) : null,
-          h('div', { className: 'ymc-review-actions' }, h(Btn, { kind: 'primary', busy, onClick: add }, '记下这一念'))),
+          h('div', { className: 'ymc-review-actions' }, h(Btn, { kind: 'primary', busy, onClick: add }, isWork ? '记进待续事项' : '记下这一念'))),
         h('div', { className: 'ymc-ledger-cols' },
           h('section', { className: 'ymc-ledger-col' },
-            h('div', { className: 'ymc-col-title' }, h('span', { className: 'ymc-col-mark open' }), h('h3', null, '还挂着'), h('span', { className: 'ymc-count' }, pcounts.open)),
-            open.length === 0 ? h('div', { className: 'ymc-panel' }, h(Empty, { mark: '空', title: '没有还挂着的事', text: '心里没有悬着的话，也是件轻松事。' })) : open.map((item) => h('article', { key: item.id, className: 'ymc-pending-card open ymc-panel' },
+            h('div', { className: 'ymc-col-title' }, h('span', { className: 'ymc-col-mark open' }), h('h3', null, isWork ? '待续' : '还挂着'), h('span', { className: 'ymc-count' }, pcounts.open)),
+            open.length === 0 ? h('div', { className: 'ymc-panel' }, h(Empty, { mark: '空', title: isWork ? '没有待续事项' : '没有还挂着的事', text: isWork ? '当前账本里没有待补结论的事项。' : '心里没有悬着的话，也是件轻松事。' })) : open.map((item) => h('article', { key: item.id, className: 'ymc-pending-card open ymc-panel' },
               h('div', { className: 'ymc-pending-top' }, h('h4', null, item.title), h('time', null, fmtDate(item.openedAt || item.createdAt || item.at))),
               item.body ? h('p', null, item.body) : null,
-              h('div', { className: 'ymc-pending-foot' }, h('div', { className: 'ymc-tags' }, (item.clues || []).map((x) => h('span', { key: x, className: 'ymc-clue' }, x))), h(Btn, { kind: 'secondary', small: true, onClick: () => openClose(item) }, '补一段结果'))))),
+              h('div', { className: 'ymc-pending-foot' }, h('div', { className: 'ymc-tags' }, noteStyleTags(item, isWork), (item.clues || []).map((x) => h('span', { key: x, className: 'ymc-clue' }, x))), h(Btn, { kind: 'secondary', small: true, onClick: () => openClose(item) }, isWork ? '补写结论' : '补一段结果'))))),
           h('section', { className: 'ymc-ledger-col' },
-            h('div', { className: 'ymc-col-title' }, h('span', { className: 'ymc-col-mark closed' }), h('h3', null, '已有下文'), h('span', { className: 'ymc-count' }, pcounts.closed)),
-            closed.length === 0 ? h('div', { className: 'ymc-panel' }, h(Empty, { mark: '待', title: '还没有写下文的挂念', text: '了结后会收在这里，留着当时的结果。' })) : closed.slice().reverse().map((item) => h('article', { key: item.id + (item.closedAt || ''), className: 'ymc-pending-card closed ymc-panel' },
-              h('div', { className: 'ymc-pending-top' }, h('h4', null, item.title), h(Tag, { tone: 'green' }, '已了结')),
+            h('div', { className: 'ymc-col-title' }, h('span', { className: 'ymc-col-mark closed' }), h('h3', null, isWork ? '已有结论' : '已有下文'), h('span', { className: 'ymc-count' }, pcounts.closed)),
+            closed.length === 0 ? h('div', { className: 'ymc-panel' }, h(Empty, { mark: '待', title: isWork ? '还没有已结事项' : '还没有写下文的挂念', text: '了结后会收在这里，留着当时的结果。' })) : closed.slice().reverse().map((item) => h('article', { key: item.id + (item.closedAt || ''), className: 'ymc-pending-card closed ymc-panel' },
+              h('div', { className: 'ymc-pending-top' }, h('h4', null, item.title), h(Tag, { tone: 'green' }, isWork ? '已结' : '已了结')),
               item.body ? h('p', { className: 'ymc-muted-line' }, item.body) : null,
               h('div', { className: 'ymc-outcome' }, h('small', null, '下文 · ' + fmtDate(item.closedAt || item.updatedAt)), h('p', null, item.result || '（未填结果）')),
-              h('div', { className: 'ymc-pending-foot' }, h('small', null, item.candidateId ? '已沉淀候选卡 · ' + item.candidateId : '未沉淀候选卡')))))),
-        closing ? h(Dialog, { title: '给这件事补个下文', subtitle: closing.title, onClose: () => { if (!busy) setClosing(null) }, busy },
-          h(Field, { label: '结果 / 下文', required: true, error: resultError }, h('textarea', { id: 'ymc-pending-result', rows: 5, value: resultText, onChange: (e) => { setResultText(e.target.value); if (resultError) setResultError('') }, placeholder: '后来怎么样了？问过了吗？从哪接上了？' })),
+              h('div', { className: 'ymc-pending-foot' }, noteStyleTags(item, isWork), h('small', null, item.candidateId ? '已沉淀候选卡 · ' + item.candidateId : '未沉淀候选卡')))))),
+        closing ? h(Dialog, { title: isWork ? '补写这件事的结论' : '给这件事补个下文', subtitle: closing.title, onClose: () => { if (!busy) setClosing(null) }, busy },
+          h(Field, { label: isWork ? '结果 / 结论' : '结果 / 下文', required: true, error: resultError }, h('textarea', { id: 'ymc-pending-result', rows: 5, value: resultText, onChange: (e) => { setResultText(e.target.value); if (resultError) setResultError('') }, placeholder: isWork ? '结论是什么？下一步是什么？' : '后来怎么样了？问过了吗？从哪接上了？' })),
           h('label', { className: 'ymc-check ymc-remember' }, h('input', { type: 'checkbox', checked: remember, onChange: (e) => setRemember(e.target.checked) }), '同时沉淀成一张候选卡，等之后复核要不要长期留'),
           formError ? h('div', { className: 'ymc-inline-error', role: 'alert' }, formError) : null,
-          h('div', { className: 'ymc-dialog-actions' }, h(Btn, { kind: 'secondary', disabled: busy, onClick: () => setClosing(null) }, '还没结束'), h(Btn, { kind: 'primary', busy, onClick: close }, '回写结果'))) : null)
+          h('div', { className: 'ymc-dialog-actions' }, h(Btn, { kind: 'secondary', disabled: busy, onClick: () => setClosing(null) }, isWork ? '先不写' : '还没结束'), h(Btn, { kind: 'primary', busy, onClick: close }, isWork ? '回写结论' : '回写结果'))) : null)
     }
 
     /* ------------------------------------------------------------ 运行与设置 */
@@ -2626,7 +2795,28 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ymc-dialog-actions' }, h(Btn, { kind: 'secondary', disabled: busyKey === '__all', onClick: () => setConfirmReset(false) }, '先不改'), h(Btn, { kind: 'danger', busy: busyKey === '__all', onClick: resetAll }, '清空覆盖项并恢复初始'))) : null)
     }
 
+    function JournalRecent() {
+      const modeInfo = useModeStore()
+      const isWork = modeInfo.mode === 'work'
+      const mode = isWork ? 'work' : 'companion'
+      const res = useResource('/journal?limit=5&mode=' + mode, 0)
+      const days = (res.data && res.data.days) || []
+      return h('section', { className: 'ymc-panel ymc-events-panel ymc-journal-panel' },
+        h('div', { className: 'ymc-panel-head' }, h('h3', null, '小账本 · ' + (isWork ? '工作视角' : '陪伴视角')), h('small', null, '最近 ' + days.length + ' 天 · 已批准文风稿按当前模式显示，未批准条目读原文')),
+        h('p', { className: 'ymc-muted-line' }, isWork ? '工作模式：按天、按时间读账本；已批准的工作文风稿按工作口吻显示，未批准条目保留原文；不合并、不改事实。' : '陪伴模式：按原来的天读账本；已批准的陪伴文风稿按陪伴口吻显示，未批准条目保留原文。'),
+        res.data && res.data.styleWarning ? h('div', { className: 'ymc-inline-error ymc-inline-error-block', role: 'alert' }, res.data.styleWarning) : null,
+        res.loading && !res.data ? h('p', { className: 'ymc-muted-line' }, '正在翻小账本…') : null,
+        res.error ? h('div', { className: 'ymc-form-error', role: 'alert' }, '小账本暂时没取出来：' + res.error) : null,
+        !res.loading && !res.error && !days.length ? h('p', { className: 'ymc-muted-line' }, '还没有小账本记录。') : null,
+        days.length ? h('div', { className: 'ymc-journal-days' }, days.map((d) => h('article', { key: d.day, className: 'ymc-journal-day' },
+          h('h4', null, d.day),
+          Array.isArray(d.entries) ? d.entries.map((e) => h('p', { key: e.index, className: 'ymc-journal-line' }, (e.prefix || '') + (e.text || e.raw || ''), e.style && e.style.applied ? h(Tag, { tone: isWork ? 'blue' : 'amber' }, '文风稿') : (e.style && e.style.stale ? h(Tag, { tone: 'red' }, '原文兜底') : null))) : (d.markdown || '').split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).map((l, i) => h('p', { key: i, className: 'ymc-journal-line' }, l.replace(/^- /, '')))))) : null,
+        h('div', { className: 'ymc-style-editor-actions' }, h(Btn, { kind: 'secondary', small: true, onClick: () => res.reload(), disabled: res.loading }, res.loading ? '正在读…' : '刷新小账本')))
+    }
+
     function StatusView({ s, auto, counts, state, refreshedAt, backupLabel, setBackupLabel, actionBusy, runAction, version, notify, bump }) {
+      const modeInfo = useModeStore()
+      const isWork = modeInfo.mode === 'work'
       const recentEvents = auto.events || []
       const schemaOk = s.schemaVersion === s.expectedSchemaVersion
       const organize = auto.autoOrganize === true
@@ -2644,10 +2834,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ymc-health-main' }, h('h3', null, healthTitle), h('p', null, healthDesc), h('p', null, '页面状态更新于 ' + fmtDate(refreshedAt, true) + '，停留在本页时每 30 秒自动刷新。')),
           h('span', { className: 'ymc-health-pill' }, healthPill)),
         h('div', { className: 'ymc-stats ymc-stats-6' },
-          h('div', { className: 'ymc-stat ymc-stat-click' }, h('b', null, counts.active ?? '—'), h('span', null, '在架长期卡'), h('small', null, '锚点 ' + (counts.anchors ?? 0) + ' · 知识 ' + (counts.knowledge ?? 0) + ' · schema v' + (s.schemaVersion ?? '—'))),
+          h('div', { className: 'ymc-stat ymc-stat-click' }, h('b', null, counts.active ?? '—'), h('span', null, '在架长期卡'), h('small', null, '记忆卡 ' + (counts.anchors ?? 0) + ' · 知识 ' + (counts.knowledge ?? 0) + ' · schema v' + (s.schemaVersion ?? '—'))),
           h('div', { className: 'ymc-stat' }, h('b', null, counts.pendingReview ?? '—'), h('span', null, '待复核候选'), h('small', null, '只在你回来复核时处理')),
           h('div', { className: 'ymc-stat' }, h('b', null, counts.pendingOpen ?? '—'), h('span', null, '还挂着的挂念'), h('small', null, '有下文后会收进挂念账')),
-          h('div', { className: 'ymc-stat' }, h('b', null, counts.journalDays ?? '—'), h('span', null, '天小账本'), h('small', null, '按天追加原始记录')),
+          h('div', { className: 'ymc-stat' }, h('b', null, counts.journalDays ?? '—'), h('span', null, '天小账本'), h('small', null, '按天追加；已批准文风稿按当前模式显示')),
           h('div', { className: 'ymc-stat' }, h('b', null, counts.candidates ?? '—'), h('span', null, '累计候选卡'), h('small', null, '待定 ' + (counts.candidatesOpen ?? 0) + ' 张'))),
         h('div', { className: 'ymc-ops-grid' },
           h('section', { className: 'ymc-panel' },
@@ -2678,6 +2868,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ymc-action-sep' }),
             h('div', { className: 'ymc-action-row ymc-action-inline' }, h('div', null, h('strong', null, '重建派生索引'), h('p', { className: 'ymc-muted-line' }, '按现有卡片重算主题簇与线索索引；不改原文，不转正也不删除任何卡。')), h(Btn, { kind: 'secondary', busy: actionBusy === 'rebuild', onClick: () => runAction('rebuild') }, '重建索引'))),
           h(BackupManager, { version, notify, bump }),
+          h(JournalRecent),
           h('section', { className: 'ymc-panel ymc-events-panel' },
             h('div', { className: 'ymc-panel-head' }, h('h3', null, '最近自动事件'), h('small', null, recentEvents.length ? '保留最近 ' + recentEvents.length + ' 条 · 新的在前 · 重启后仍在' : '重启后仍在')),
             recentEvents.length === 0 ? h('p', { className: 'ymc-muted-line' }, '还没有自动事件。发生自动召回、定时整理、心跳冒泡或手动初筛后会记在这里，重开客户端也还能查到。') : h('div', { className: 'ymc-event-list' }, recentEvents.map((ev, i) => h('div', { key: (ev.at || '') + i, className: 'ymc-event' }, h('span', { className: 'ymc-event-dot' }), h('div', null, h('strong', null, eventLabel(ev.type || ev.kind || ev.action)), h('small', null, fmtDate(ev.at || ev.time, true)), eventDetail(ev) ? h('p', null, eventDetail(ev)) : null))))))))
@@ -2846,7 +3037,7 @@ window.__ModuleLoader__.load({
     .ymc-settings-fold>summary{cursor:pointer;list-style:none;padding:9px 12px;border-radius:11px;background:var(--ymc-panel);border:1px solid var(--ymc-line-soft);display:grid;grid-template-columns:auto 1fr;gap:3px 12px;align-items:center}.ymc-settings-fold>summary::-webkit-details-marker{display:none}.ymc-settings-fold>summary::before{content:'＋';color:var(--ymc-accent-ink);font-weight:700}.ymc-settings-fold[open]>summary::before{content:'－'}.ymc-fold-title{font:650 15px/1.4 ui-serif,"Songti SC",serif}.ymc-settings-fold>summary>small{text-align:right;color:var(--ymc-dim);font-size:11px}.ymc-settings-fold>summary>p{grid-column:2;margin:0;color:var(--ymc-dim);font-size:11.5px;line-height:1.6}.ymc-settings-fold[open]>summary{margin-bottom:8px;border-color:var(--ymc-accent)}
     .ymc-settings-banner{display:flex;justify-content:space-between;align-items:center;gap:10px 20px;flex-wrap:wrap;background:color-mix(in srgb,var(--ymc-accent) 7%,var(--ymc-panel));border:1px solid color-mix(in srgb,var(--ymc-accent) 22%,var(--ymc-line));border-radius:12px;padding:11px 15px;margin-bottom:19px;font-size:12px}.ymc-settings-banner strong{font-weight:650}.ymc-settings-banner span{color:var(--ymc-accent-ink)}.ymc-settings-banner small{font-size:11px;color:var(--ymc-dim);line-height:1.6}.ymc-settings-group{margin-bottom:21px}.ymc-settings-grouphead{margin-bottom:8px}.ymc-settings-grouphead h3{margin:0;font:650 16px/1.4 ui-serif,"Songti SC",serif}.ymc-settings-grouphead p{margin:3px 0 0;font-size:11.5px;color:var(--ymc-dim);line-height:1.6}.ymc-settings-list{padding:3px 19px}.ymc-setting-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 0;border-bottom:1px dashed var(--ymc-line-soft)}.ymc-setting-row:last-child{border-bottom:0}.ymc-setting-row.changed{background:linear-gradient(90deg,transparent,transparent)}.ymc-setting-text{flex:1;min-width:0}.ymc-setting-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.ymc-setting-title strong{font-size:13px}.ymc-setting-text p{margin:4px 0 0;font-size:11.5px;line-height:1.68;color:var(--ymc-dim);max-width:650px}.ymc-setting-text small{display:block;font-size:10.5px;color:var(--ymc-dim);margin-top:4px;opacity:.86}.ymc-setting-ctl{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;flex-wrap:wrap}.ymc-switch{width:38px;height:22px;border-radius:12px;border:0;background:var(--dsw-alias-border-l3,#b7b0a3);padding:3px;transition:background .15s;flex:none}.ymc-switch span{display:block;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .17s ease}.ymc-switch.on{background:var(--ymc-ok)}.ymc-switch.on span{transform:translateX(16px)}.ymc-number-wrap{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--ymc-dim)}.ymc-number-wrap input{width:92px!important;padding:6px 8px!important;text-align:right;font-variant-numeric:tabular-nums}.ymc-settings-foot{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;background:var(--ymc-panel);border:1px solid var(--ymc-line-soft);border-radius:13px;padding:15px 18px}.ymc-settings-foot strong{font-size:12.5px}.ymc-settings-foot p{margin:4px 0 0;font-size:11.5px;color:var(--ymc-dim);line-height:1.65}
     .ymc-toast{position:fixed;right:26px;bottom:25px;z-index:1200;max-width:min(420px,calc(100vw - 40px));background:var(--ymc-ink);color:var(--ymc-bg);border-radius:12px;padding:11px 16px;font-size:12.5px;line-height:1.65;box-shadow:0 9px 25px rgba(0,0,0,.22);animation:ymc-rise .18s ease-out}.ymc-toast.error{background:var(--ymc-danger);color:#fff}
-    .ymc-library-modes{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-bottom:14px}.ymc-library-modes .ymc-segment{background:var(--ymc-panel);border-color:var(--ymc-line-soft);padding:4px;gap:4px;border-radius:12px}.ymc-library-modes .ymc-segment button{padding:8px 14px;font-size:12.5px;border-radius:8px;font-weight:600}.ymc-library-modes .ymc-segment button.on{background:var(--ymc-ink);color:var(--ymc-bg);box-shadow:none;font-weight:650}.ymc-library-mode-note{color:var(--ymc-dim);font-size:11.5px;line-height:1.6}.ymc-visual{display:flex;flex-direction:column;gap:14px;min-width:0}.ymc-visual-bar{display:flex;justify-content:space-between;align-items:center;gap:14px 22px;flex-wrap:wrap}.ymc-visual-intro{flex:1;min-width:260px}.ymc-visual-kicker{display:inline-flex;align-items:center;gap:7px;font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--ymc-accent-ink)}.ymc-visual-kicker:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ymc-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ymc-accent) 14%,transparent)}.ymc-visual-intro p{margin:5px 0 0;color:var(--ymc-dim);font-size:12px;line-height:1.7}.ymc-visual-search{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ymc-sky-search{flex:none;width:270px;max-width:100%;background:var(--ymc-panel)}.ymc-visual-count{font-size:11.5px;color:var(--ymc-dim);white-space:nowrap}.ymc-sky{position:relative;height:clamp(540px,78vh,920px);min-height:540px;border-radius:18px;overflow:hidden;background:#070c18;box-shadow:0 14px 36px rgba(8,12,24,.23),inset 0 0 0 1px rgba(158,184,226,.14);isolation:isolate}.ymc-sky:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 70px rgba(3,7,16,.7);z-index:1}.ymc-sky-canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}.ymc-sky-canvas:focus-visible{box-shadow:inset 0 0 0 2px rgba(255,224,165,.9)}.ymc-sky-legend{position:absolute;left:16px;top:15px;z-index:2;display:flex;align-items:center;gap:6px 15px;flex-wrap:wrap;pointer-events:none;color:rgba(217,227,244,.76);font-size:10.5px;line-height:1.4;text-shadow:0 1px 4px rgba(0,0,0,.8)}.ymc-sky-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.ymc-legend-dot{display:inline-block;width:7px;height:7px;border-radius:50%}.ymc-legend-dot.gold{background:#ffd896;box-shadow:0 0 7px rgba(255,207,126,.85)}.ymc-legend-dot.blue{background:#9ed4ff;box-shadow:0 0 7px rgba(132,198,255,.85)}.ymc-sky-zoom{position:absolute;right:14px;top:12px;z-index:3;display:flex;align-items:center;gap:4px;padding:4px;border-radius:11px;background:rgba(8,15,29,.68);border:1px solid rgba(171,198,232,.18);backdrop-filter:blur(5px)}.ymc-sky-zoom button{min-width:32px;height:29px;padding:0 8px;border:0;border-radius:7px;background:transparent;color:rgba(231,238,250,.9);font-size:12px;line-height:1}.ymc-sky-zoom button:hover{background:rgba(166,195,235,.16)}.ymc-sky-zoom-read{min-width:38px;padding:0 4px;text-align:center;color:rgba(225,235,250,.76);font-size:10.5px;font-variant-numeric:tabular-nums;line-height:1;user-select:none}.ymc-sky-hint{position:absolute;left:17px;right:17px;bottom:13px;z-index:2;color:rgba(203,216,238,.72);font-size:10.5px;line-height:1.55;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.9);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ymc-time-wrap .ymc-visual-count{color:var(--ymc-accent-ink);font-weight:600;font-size:12px;white-space:normal;text-align:right}.ymc-timeline-scroll{overflow-x:auto;overflow-y:hidden;border-radius:18px;background:#070c18;box-shadow:0 14px 36px rgba(8,12,24,.18),inset 0 0 0 1px rgba(158,184,226,.14);scrollbar-color:rgba(224,184,115,.55) rgba(8,15,29,.7);scrollbar-width:thin;overscroll-behavior-x:contain}.ymc-timeline-canvas{display:block;height:340px;outline:none;touch-action:pan-x}.ymc-timeline-canvas:focus-visible{box-shadow:inset 0 0 0 2px rgba(255,224,165,.8)}.ymc-daybook{background:var(--ymc-panel);border:1px solid var(--ymc-line-soft);border-radius:15px;padding:19px 20px}.ymc-daybook-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 18px;flex-wrap:wrap;margin-bottom:15px}.ymc-daybook-head h3{margin:4px 0 0;font:650 20px/1.35 ui-serif,"Songti SC",serif}.ymc-daybook-head>span{font-size:11.5px;color:var(--ymc-dim);line-height:1.6}.ymc-daybook-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:9px}.ymc-daybook-card{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px;row-gap:5px;border:1px solid var(--ymc-line-soft);border-radius:11px;background:var(--ymc-bg);color:var(--ymc-ink);padding:10px 11px;text-align:left;min-width:0;transition:border-color .15s,transform .15s,background .15s}.ymc-daybook-card:hover{border-color:var(--ymc-line);transform:translateY(-1px);background:var(--ymc-panel)}.ymc-daybook-card.knowledge{border-left:2px solid color-mix(in srgb,var(--ymc-blue) 55%,transparent)}.ymc-daybook-kind{width:22px;height:22px;border-radius:7px;display:inline-grid;place-items:center;background:var(--ymc-panel2);color:var(--ymc-accent-ink);font:600 11px/1 ui-serif,"Songti SC",serif}.ymc-daybook-card.knowledge .ymc-daybook-kind{color:var(--ymc-blue)}.ymc-daybook-card strong{font-size:12px;line-height:1.55;font-weight:650;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.ymc-daybook-card small{grid-column:2;color:var(--ymc-dim);font-size:10.5px;line-height:1.5}.ymc-daybook-more{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:15px;padding-top:13px;border-top:1px dashed var(--ymc-line-soft);color:var(--ymc-dim);font-size:11.5px}.ymc-sky-focus{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:2;display:inline-flex;align-items:center;gap:7px;pointer-events:none;white-space:nowrap;padding:6px 11px;border-radius:999px;background:rgba(8,15,29,.72);border:1px solid rgba(244,210,146,.28);color:#ffe8bf;font-size:11.5px;line-height:1;letter-spacing:.035em;backdrop-filter:blur(6px);text-shadow:0 1px 5px rgba(0,0,0,.65)}.ymc-sky-focus i{display:inline-block;width:6px;height:6px;border-radius:50%;flex:none}.ymc-sky-focus i.warm{background:#ffd896;box-shadow:0 0 8px rgba(255,207,126,.9)}.ymc-sky-focus i.cool{background:#9ed4ff;box-shadow:0 0 8px rgba(132,198,255,.9)}.ymc-sky-focus small{padding-left:7px;margin-left:1px;border-left:1px solid rgba(226,205,170,.25);color:rgba(215,224,239,.75);font-size:10.5px;letter-spacing:.02em}@media(max-width:620px){.ymc-sky-focus{top:48px;padding:5px 10px;font-size:10.5px}}@media(max-width:900px){.ymc-library-mode-note{flex-basis:100%}.ymc-visual-count{text-align:left}.ymc-sky{height:clamp(400px,62vh,560px)}}@media(max-width:620px){.ymc-library-modes .ymc-segment{width:100%;justify-content:space-between}.ymc-library-modes .ymc-segment button{flex:1;padding-left:7px;padding-right:7px;font-size:12px}.ymc-visual-search{width:100%;align-items:flex-start;flex-direction:column}.ymc-sky-search{width:100%}.ymc-sky{height:430px;min-height:430px;border-radius:14px}.ymc-sky-legend{left:12px;right:12px;top:11px;font-size:10px;gap:4px 10px}.ymc-sky-zoom{top:auto;bottom:36px;right:10px}.ymc-sky-hint{left:12px;right:12px;bottom:10px;font-size:10px;white-space:normal;max-height:2.8em}.ymc-daybook{padding:15px 14px}.ymc-daybook-grid{grid-template-columns:1fr}.ymc-timeline-scroll{border-radius:14px}}.ymc-library-tools{margin-bottom:14px}.ymc-overview{display:flex;flex-direction:column;gap:24px}.ymc-overview-cta{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;background:linear-gradient(120deg,var(--ymc-panel2),var(--ymc-panel));border:1px solid var(--ymc-line-soft);border-radius:15px;padding:17px 20px}.ymc-overview-cta strong{font:650 15px/1.4 ui-serif,"Songti SC",serif}.ymc-overview-cta p{margin:5px 0 0;max-width:680px;color:var(--ymc-dim);font-size:12px;line-height:1.7}.ymc-overview-section{min-width:0}.ymc-overview-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ymc-overview-head h3{margin:0;font:650 16px/1.35 ui-serif,"Songti SC",serif}.ymc-overview-head span{font-size:11px;color:var(--ymc-dim)}.ymc-overview-note{margin:0;padding:19px 20px;border:1px dashed var(--ymc-line);border-radius:12px;color:var(--ymc-dim);font-size:12.5px;line-height:1.7;background:var(--ymc-panel)}.ymc-topic-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:9px}.ymc-topic-tile{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;border:1px solid var(--ymc-line-soft);border-radius:11px;background:var(--ymc-panel);color:var(--ymc-ink);padding:10px 12px;text-align:left;transition:border-color .15s,transform .15s,box-shadow .15s}.ymc-topic-tile:hover{border-color:var(--ymc-line);transform:translateY(-1px);box-shadow:0 4px 12px rgba(35,25,10,.06)}.ymc-topic-name{font-size:12.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ymc-topic-count{color:var(--ymc-dim);font-size:10.5px;white-space:nowrap;flex:none}.ymc-topic-count b{color:var(--ymc-accent-ink);font-size:12px}.ymc-result-rich{gap:8px;flex-wrap:wrap}.ymc-result-spacer{flex:1}.ymc-result-rich .ymc-link{margin-right:6px}.ymc-inline-loading{display:flex;align-items:center;gap:8px;color:var(--ymc-dim);font-size:12px;margin:0 2px 12px}.ymc-catalog-body{transition:opacity .18s}.ymc-catalog-body.ymc-soft-loading{opacity:.52;pointer-events:none}.ymc-pager-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:26px;padding-top:17px;border-top:1px solid var(--ymc-line-soft)}.ymc-pager{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.ymc-page-arrow,.ymc-page-num{min-width:32px;height:33px;border:1px solid var(--ymc-line-soft);border-radius:8px;background:var(--ymc-panel);color:var(--ymc-ink);font-size:12px;padding:0 10px;display:inline-grid;place-items:center}.ymc-page-arrow:hover:not(:disabled),.ymc-page-num:hover:not(:disabled){background:var(--ymc-panel2);border-color:var(--ymc-line)}.ymc-page-num{padding:0 7px}.ymc-page-num.on{background:var(--ymc-accent);border-color:var(--ymc-accent);color:var(--ymc-on);font-weight:700}.ymc-page-gap{color:var(--ymc-dim);font-size:12px;padding:0 2px}.ymc-page-size{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ymc-dim);white-space:nowrap}.ymc-page-size select{border:1px solid var(--ymc-line);border-radius:8px;background:var(--ymc-panel);color:var(--ymc-ink);padding:6px 8px;font-size:12px}@media(max-width:620px){.ymc-overview-cta{padding:15px 16px}.ymc-overview-cta .ymc-btn{white-space:normal}.ymc-topic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ymc-pager-bar{justify-content:center}.ymc-result-spacer{display:none}.ymc-library-tools .ymc-search{flex-basis:100%;max-width:none}.ymc-library-tools select{flex:1 1 auto;min-width:0}}
+    .ymc-library-modes{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-bottom:14px}.ymc-library-modes .ymc-segment{background:var(--ymc-panel);border-color:var(--ymc-line-soft);padding:4px;gap:4px;border-radius:12px}.ymc-library-modes .ymc-segment button{padding:8px 14px;font-size:12.5px;border-radius:8px;font-weight:600}.ymc-library-modes .ymc-segment button.on{background:var(--ymc-ink);color:var(--ymc-bg);box-shadow:none;font-weight:650}.ymc-library-mode-note{color:var(--ymc-dim);font-size:11.5px;line-height:1.6}.ymc-visual{display:flex;flex-direction:column;gap:14px;min-width:0}.ymc-visual-bar{display:flex;justify-content:space-between;align-items:center;gap:14px 22px;flex-wrap:wrap}.ymc-visual-intro{flex:1;min-width:260px}.ymc-visual-kicker{display:inline-flex;align-items:center;gap:7px;font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--ymc-accent-ink)}.ymc-visual-kicker:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ymc-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ymc-accent) 14%,transparent)}.ymc-visual-intro p{margin:5px 0 0;color:var(--ymc-dim);font-size:12px;line-height:1.7}.ymc-visual-search{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ymc-sky-search{flex:none;width:270px;max-width:100%;background:var(--ymc-panel)}.ymc-visual-count{font-size:11.5px;color:var(--ymc-dim);white-space:nowrap}.ymc-sky{position:relative;height:clamp(540px,78vh,920px);min-height:540px;border-radius:18px;overflow:hidden;background:#070c18;box-shadow:0 14px 36px rgba(8,12,24,.23),inset 0 0 0 1px rgba(158,184,226,.14);isolation:isolate}.ymc-sky:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 70px rgba(3,7,16,.7);z-index:1}.ymc-sky-canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}.ymc-sky-canvas:focus-visible{box-shadow:inset 0 0 0 2px rgba(255,224,165,.9)}.ymc-sky-legend{position:absolute;left:16px;top:15px;z-index:2;display:flex;align-items:center;gap:6px 15px;flex-wrap:wrap;pointer-events:none;color:rgba(217,227,244,.76);font-size:10.5px;line-height:1.4;text-shadow:0 1px 4px rgba(0,0,0,.8)}.ymc-sky-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.ymc-legend-dot{display:inline-block;width:7px;height:7px;border-radius:50%}.ymc-legend-dot.gold,.ymc-legend-dot.companion{background:#ffd896;box-shadow:0 0 7px rgba(255,207,126,.85)}.ymc-legend-dot.blue,.ymc-legend-dot.work{background:#7ec4ff;box-shadow:0 0 7px rgba(104,184,255,.85)}.ymc-legend-dot.shared{background:#e0cdff;box-shadow:0 0 7px rgba(200,168,255,.85)}.ymc-sky-zoom{position:absolute;right:14px;top:12px;z-index:3;display:flex;align-items:center;gap:4px;padding:4px;border-radius:11px;background:rgba(8,15,29,.68);border:1px solid rgba(171,198,232,.18);backdrop-filter:blur(5px)}.ymc-sky-zoom button{min-width:32px;height:29px;padding:0 8px;border:0;border-radius:7px;background:transparent;color:rgba(231,238,250,.9);font-size:12px;line-height:1}.ymc-sky-zoom button:hover{background:rgba(166,195,235,.16)}.ymc-sky-zoom-read{min-width:38px;padding:0 4px;text-align:center;color:rgba(225,235,250,.76);font-size:10.5px;font-variant-numeric:tabular-nums;line-height:1;user-select:none}.ymc-sky-hint{position:absolute;left:17px;right:17px;bottom:13px;z-index:2;color:rgba(203,216,238,.72);font-size:10.5px;line-height:1.55;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.9);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ymc-sky-focus{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:2;display:inline-flex;align-items:center;gap:7px;pointer-events:none;white-space:nowrap;padding:6px 11px;border-radius:999px;background:rgba(8,15,29,.72);border:1px solid rgba(244,210,146,.28);color:#ffe8bf;font-size:11.5px;line-height:1;letter-spacing:.035em;backdrop-filter:blur(6px);text-shadow:0 1px 5px rgba(0,0,0,.65)}.ymc-sky-focus i{display:inline-block;width:6px;height:6px;border-radius:50%;flex:none}.ymc-sky-focus i.warm,.ymc-sky-focus i.companion{background:#ffd896;box-shadow:0 0 8px rgba(255,207,126,.9)}.ymc-sky-focus i.cool,.ymc-sky-focus i.work{background:#7ec4ff;box-shadow:0 0 8px rgba(104,184,255,.9)}.ymc-sky-focus i.shared{background:#e0cdff;box-shadow:0 0 8px rgba(200,168,255,.9)}.ymc-sky-focus small{padding-left:7px;margin-left:1px;border-left:1px solid rgba(226,205,170,.25);color:rgba(215,224,239,.75);font-size:10.5px;letter-spacing:.02em}@media(max-width:620px){.ymc-sky-focus{top:48px;padding:5px 10px;font-size:10.5px}}@media(max-width:900px){.ymc-library-mode-note{flex-basis:100%}.ymc-visual-count{text-align:left}.ymc-sky{height:clamp(400px,62vh,560px)}}@media(max-width:620px){.ymc-library-modes .ymc-segment{width:100%;justify-content:space-between}.ymc-library-modes .ymc-segment button{flex:1;padding-left:7px;padding-right:7px;font-size:12px}.ymc-visual-search{width:100%;align-items:flex-start;flex-direction:column}.ymc-sky-search{width:100%}.ymc-sky{height:430px;min-height:430px;border-radius:14px}.ymc-sky-legend{left:12px;right:12px;top:11px;font-size:10px;gap:4px 10px}.ymc-sky-zoom{top:auto;bottom:36px;right:10px}.ymc-sky-hint{left:12px;right:12px;bottom:10px;font-size:10px;white-space:normal;max-height:2.8em}}.ymc-library-tools{margin-bottom:14px}.ymc-overview{display:flex;flex-direction:column;gap:24px}.ymc-overview-cta{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;background:linear-gradient(120deg,var(--ymc-panel2),var(--ymc-panel));border:1px solid var(--ymc-line-soft);border-radius:15px;padding:17px 20px}.ymc-overview-cta strong{font:650 15px/1.4 ui-serif,"Songti SC",serif}.ymc-overview-cta p{margin:5px 0 0;max-width:680px;color:var(--ymc-dim);font-size:12px;line-height:1.7}.ymc-overview-section{min-width:0}.ymc-overview-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ymc-overview-head h3{margin:0;font:650 16px/1.35 ui-serif,"Songti SC",serif}.ymc-overview-head span{font-size:11px;color:var(--ymc-dim)}.ymc-overview-note{margin:0;padding:19px 20px;border:1px dashed var(--ymc-line);border-radius:12px;color:var(--ymc-dim);font-size:12.5px;line-height:1.7;background:var(--ymc-panel)}.ymc-topic-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:9px}.ymc-topic-tile{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;border:1px solid var(--ymc-line-soft);border-radius:11px;background:var(--ymc-panel);color:var(--ymc-ink);padding:10px 12px;text-align:left;transition:border-color .15s,transform .15s,box-shadow .15s}.ymc-topic-tile:hover{border-color:var(--ymc-line);transform:translateY(-1px);box-shadow:0 4px 12px rgba(35,25,10,.06)}.ymc-topic-name{font-size:12.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ymc-topic-count{color:var(--ymc-dim);font-size:10.5px;white-space:nowrap;flex:none}.ymc-topic-count b{color:var(--ymc-accent-ink);font-size:12px}.ymc-result-rich{gap:8px;flex-wrap:wrap}.ymc-result-spacer{flex:1}.ymc-result-rich .ymc-link{margin-right:6px}.ymc-inline-loading{display:flex;align-items:center;gap:8px;color:var(--ymc-dim);font-size:12px;margin:0 2px 12px}.ymc-catalog-body{transition:opacity .18s}.ymc-catalog-body.ymc-soft-loading{opacity:.52;pointer-events:none}.ymc-pager-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:26px;padding-top:17px;border-top:1px solid var(--ymc-line-soft)}.ymc-pager{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.ymc-page-arrow,.ymc-page-num{min-width:32px;height:33px;border:1px solid var(--ymc-line-soft);border-radius:8px;background:var(--ymc-panel);color:var(--ymc-ink);font-size:12px;padding:0 10px;display:inline-grid;place-items:center}.ymc-page-arrow:hover:not(:disabled),.ymc-page-num:hover:not(:disabled){background:var(--ymc-panel2);border-color:var(--ymc-line)}.ymc-page-num{padding:0 7px}.ymc-page-num.on{background:var(--ymc-accent);border-color:var(--ymc-accent);color:var(--ymc-on);font-weight:700}.ymc-page-gap{color:var(--ymc-dim);font-size:12px;padding:0 2px}.ymc-page-size{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ymc-dim);white-space:nowrap}.ymc-page-size select{border:1px solid var(--ymc-line);border-radius:8px;background:var(--ymc-panel);color:var(--ymc-ink);padding:6px 8px;font-size:12px}@media(max-width:620px){.ymc-overview-cta{padding:15px 16px}.ymc-overview-cta .ymc-btn{white-space:normal}.ymc-topic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ymc-pager-bar{justify-content:center}.ymc-result-spacer{display:none}.ymc-library-tools .ymc-search{flex-basis:100%;max-width:none}.ymc-library-tools select{flex:1 1 auto;min-width:0}}
     @media(max-width:900px){.ymc-shell{padding:24px 22px 60px}.ymc-tabs{flex-wrap:wrap;overflow-x:visible;row-gap:2px;margin-bottom:20px}.ymc-tab{padding-left:11px;padding-right:11px}.ymc-stats-6{grid-template-columns:repeat(3,minmax(0,1fr))}.ymc-inbox-wrap{grid-template-columns:minmax(0,1fr)}.ymc-inbox-list{display:grid;grid-template-columns:minmax(0,1fr);max-height:none}.ymc-ops-grid{grid-template-columns:minmax(0,1fr)}.ymc-trial-guide{grid-template-columns:minmax(0,1fr)}.ymc-ledger-cols{grid-template-columns:minmax(0,1fr)}}
     @media(max-width:620px){.ymc-shell{padding:18px 15px 55px}.ymc-headright{display:none}.ymc-stats,.ymc-stats-6,.ymc-stats-3{grid-template-columns:repeat(2,minmax(0,1fr))}.ymc-page-title{font-size:25px}.ymc-form-grid{grid-template-columns:1fr}.ymc-kind-options{grid-template-columns:1fr}.ymc-detail-foot{gap:7px 12px}.ymc-trial-row{flex-direction:column}.ymc-trial-row .ymc-btn{align-self:flex-start}.ymc-setting-row{align-items:flex-start;flex-direction:column;gap:10px}.ymc-setting-ctl{justify-content:flex-start}.ymc-history-grid{grid-template-columns:minmax(0,1fr)}.ymc-health{align-items:flex-start}.ymc-health-pill{display:none}.ymc-backdrop{padding:12px}.ymc-dialog-head{padding:17px 17px 12px}.ymc-dialog-body{padding:16px 17px 18px}.ymc-meta-grid{grid-template-columns:1fr}.ymc-funnel-step{flex:1;min-width:78px;padding:7px 10px}.ymc-funnel-arrow{display:none}.ymc-rule-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
     @media(prefers-reduced-motion:reduce){.ymc-root *{animation:none!important;transition:none!important}}
@@ -2930,6 +3121,65 @@ window.__ModuleLoader__.load({
     .ymc-maint-check{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--ymc-ink)}
     .ymc-maint-box .ymc-btn:disabled{opacity:.55;cursor:not-allowed}
     .ymc-maint-snaps{margin-top:12px;padding-top:10px;border-top:1px dashed var(--ymc-line-soft)}
+    /* 双模式：顶部切换、启动选择、图书馆三视图 */
+    .ymc-mode-dock{position:fixed;z-index:1600;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:3px;padding:4px;border-radius:999px;background:rgba(30,24,17,.82);border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(15,10,4,.28);backdrop-filter:blur(10px);-webkit-app-region:no-drag;font-family:var(--dsw-font-family,var(--dsh-font-family-text,system-ui,sans-serif));max-width:calc(100vw - 180px)}
+    .ymc-mode-dock-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:999px;padding:6px 14px;font:600 12px/1.3 inherit;cursor:pointer;white-space:nowrap;transition:background .18s,color .18s,box-shadow .18s;color:#e6dccb;background:transparent}
+    .ymc-mode-dock-btn:hover:not(:disabled){background:rgba(255,255,255,.12)}
+    .ymc-mode-dock-btn:disabled{opacity:.6;cursor:wait}
+    .ymc-mode-dock-btn .ymc-mode-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55}
+    .ymc-mode-dock-btn.companion.on{background:linear-gradient(135deg,#ffe2b3,#f2bf78);color:#4b3015;box-shadow:0 2px 8px rgba(0,0,0,.22)}
+    .ymc-mode-dock-btn.work.on{background:linear-gradient(135deg,#a9c8ff,#6b95e6);color:#0d1b36;box-shadow:0 2px 8px rgba(0,0,0,.22)}
+    .ymc-mode-dock-btn.on .ymc-mode-dot{opacity:1}
+    .ymc-mode-chooser-backdrop{position:fixed;inset:0;z-index:1501;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 38%,rgba(255,236,205,.18),rgba(8,12,22,.79) 62%);backdrop-filter:blur(7px);animation:ymc-fade .2s ease-out;font-family:var(--dsw-font-family,var(--dsh-font-family-text,system-ui,sans-serif));color:#251d14;text-align:left}
+    .ymc-mode-chooser{position:relative;width:min(650px,100%);background:linear-gradient(160deg,#fffaf1,#f5e8d5);border:1px solid rgba(145,108,63,.22);border-radius:24px;padding:34px 34px 26px;box-shadow:0 26px 70px rgba(4,8,18,.5);box-sizing:border-box}
+    .ymc-mode-chooser-x{position:absolute;top:16px;right:18px;width:32px;height:32px;border-radius:50%;border:1px solid rgba(146,115,74,.22);background:rgba(255,255,255,.45);color:#85745e;font:400 22px/1 system-ui;cursor:pointer;display:grid;place-items:center}
+    .ymc-mode-chooser-x:hover:not(:disabled){background:#f0e2cc;color:#4d3a22}
+    .ymc-mode-chooser-kicker{font-size:11px;font-weight:700;letter-spacing:.14em;color:#9a6b2d}
+    .ymc-mode-chooser h2{margin:9px 0 0;font:650 26px/1.35 ui-serif,"Songti SC",serif;color:#2d2216}
+    .ymc-mode-chooser-lead{margin:9px 0 20px;font-size:13px;line-height:1.8;color:#74604c}
+    .ymc-mode-chooser-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .ymc-mode-choice{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:20px 19px;border-radius:17px;border:1px solid transparent;cursor:pointer;text-align:left;font-family:inherit;transition:transform .16s,box-shadow .16s;min-height:132px}
+    .ymc-mode-choice:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 12px 26px rgba(40,26,10,.18)}
+    .ymc-mode-choice:disabled{opacity:.65;cursor:wait}
+    .ymc-mode-choice.companion{background:linear-gradient(150deg,#ffe9c7,#f5c98e);color:#4d3014;border-color:rgba(166,111,45,.26)}
+    .ymc-mode-choice.work{background:linear-gradient(150deg,#1b2c48,#101b2f);color:#dce8ff;border-color:rgba(122,163,230,.35)}
+    .ymc-mode-choice-mark{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;font:700 17px/1 ui-serif,"Songti SC",serif;background:rgba(255,255,255,.45);color:#6a4318}
+    .ymc-mode-choice.work .ymc-mode-choice-mark{background:rgba(150,190,255,.18);color:#cbe0ff}
+    .ymc-mode-choice strong{font-size:17px;font-weight:650;margin-top:3px}
+    .ymc-mode-choice small{font-size:11.5px;line-height:1.6;opacity:.83}
+    .ymc-mode-chooser-note{margin:16px 0 0;font-size:11.5px;line-height:1.7;color:#8c7860}
+    .ymc-mode-err,.ymc-mode-toast{border-radius:11px;background:#f7e3dc;color:#8a3329;border:1px solid rgba(176,78,63,.25);padding:9px 12px;font-size:12px;line-height:1.65}
+    .ymc-mode-err{margin-top:12px}
+    .ymc-mode-toast{position:fixed;z-index:1601;top:58px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:min(520px,calc(100vw - 32px));box-shadow:0 8px 22px rgba(20,12,4,.2);font-family:var(--dsw-font-family,var(--dsh-font-family-text,system-ui,sans-serif))}
+    .ymc-mode-toast button{border:0;background:transparent;color:inherit;font:600 11.5px inherit;cursor:pointer;text-decoration:underline;white-space:nowrap}
+    .ymc-view-tabs{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:12px}
+    .ymc-view-tabs .ymc-segment{background:var(--ymc-panel);border:1px solid var(--ymc-line-soft);padding:4px;gap:4px;border-radius:12px}
+    .ymc-view-tabs .ymc-segment button{padding:8px 15px;font-size:12.5px;border-radius:8px;font-weight:600}
+    .ymc-view-tabs .ymc-segment button.on{background:var(--ymc-accent-ink);color:var(--ymc-on);box-shadow:none;font-weight:700}
+    .ymc-view-note{font-size:11.5px;color:var(--ymc-dim);line-height:1.6}
+    .ymc-badges{display:inline-flex;gap:4px;flex-wrap:wrap;margin-left:4px}
+    .ymc-badge{display:inline-flex;align-items:center;border-radius:999px;padding:1px 7px;font-size:10px;line-height:1.65;font-weight:650;white-space:nowrap;border:1px solid transparent}
+    .ymc-badge.shared{background:color-mix(in srgb,var(--ymc-accent) 14%,transparent);color:var(--ymc-accent-ink);border-color:color-mix(in srgb,var(--ymc-accent) 30%,transparent)}
+    .ymc-badge.fallback{background:color-mix(in srgb,var(--ymc-warn) 14%,transparent);color:var(--ymc-warn);border-color:color-mix(in srgb,var(--ymc-warn) 32%,transparent)}
+    .ymc-badge.style{background:color-mix(in srgb,var(--ymc-blue) 14%,transparent);color:var(--ymc-blue);border-color:color-mix(in srgb,var(--ymc-blue) 30%,transparent)}
+    .ymc-style-box{margin-top:16px;padding:14px 15px;border-radius:14px;border:1px solid var(--ymc-line-soft);background:var(--ymc-panel2)}
+    .ymc-style-box h4{margin:0 0 8px;font-size:13px;font-weight:650;color:var(--ymc-ink)}
+    .ymc-style-box p{margin:4px 0;font-size:11.5px;line-height:1.7;color:var(--ymc-dim)}
+    .ymc-style-version{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 11px;border-radius:10px;border:1px solid var(--ymc-line-soft);background:var(--ymc-panel);margin-top:9px}
+    .ymc-style-version-main{min-width:0;flex:1 1 240px}
+    .ymc-style-version-main strong{display:block;font-size:12.5px;color:var(--ymc-ink)}
+    .ymc-style-version-main small{display:block;margin-top:2px;font-size:11px;line-height:1.6;color:var(--ymc-dim);overflow-wrap:anywhere}
+    .ymc-style-editor{margin-top:6px;display:flex;flex-direction:column;gap:10px}
+    .ymc-style-editor input,.ymc-style-editor textarea{width:100%;box-sizing:border-box;background:var(--ymc-panel2);border:1px solid var(--ymc-line);border-radius:9px;padding:8px 10px;font:inherit;font-size:12.5px;color:var(--ymc-ink);outline:none}
+    .ymc-style-editor textarea{min-height:120px;resize:vertical;line-height:1.7}
+    .ymc-style-editor input:focus,.ymc-style-editor textarea:focus{border-color:var(--ymc-accent)}
+    .ymc-style-editor label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:600;color:var(--ymc-dim)}
+    .ymc-style-editor-actions{display:flex;gap:8px;flex-wrap:wrap}
+    .ymc-journal-days{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+    .ymc-journal-day{padding:11px 13px;border:1px solid var(--ymc-line-soft);border-radius:12px;background:var(--ymc-panel2)}
+    .ymc-journal-day h4{margin:0 0 6px;font-size:12px;font-weight:700;color:var(--ymc-accent-ink);letter-spacing:.04em}
+    .ymc-journal-line{margin:3px 0;font-size:12px;line-height:1.75;color:var(--ymc-ink);overflow-wrap:anywhere;white-space:pre-wrap}
+    @media(max-width:640px){.ymc-mode-chooser{padding:26px 20px 20px}.ymc-mode-chooser-grid{grid-template-columns:1fr}.ymc-mode-choice{min-height:104px;padding:14px 15px}.ymc-mode-dock{top:6px;max-width:calc(100vw - 24px)}.ymc-mode-dock-btn{padding:5px 10px;font-size:11px}}
     `
 
     function App() {
@@ -2999,11 +3249,20 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots'],
-      __test: { GUIDE_KEY, GUIDE_EVENT, GUIDE_PAGES, starWheelView, starFocusView, STAR_CORE_GAP, spreadStarCores, buildStarLayout, starHoverHalo, starFlowPlan, starFlowAt, starDriftAt, starDriftMotes: STAR_DRIFT_MOTES, starCoreAlpha, starMistProfile, starMistLayers, buildTimeline, timelineGeometry, timelineMood },
+      __test: { GUIDE_KEY, GUIDE_EVENT, GUIDE_PAGES, starWheelView, starFocusView, STAR_CORE_GAP, spreadStarCores, buildStarLayout, starHoverHalo, starFlowPlan, starFlowAt, starDriftAt, starDriftMotes: STAR_DRIFT_MOTES, starCoreAlpha, starMistProfile, starMistLayers, STAR_TONE_RGB, starBucket, starToneOf, starToneRgb, starBucketProfile },
       apply(ctx) {
+        const modeTheme = createModeTheme(ctx)
+        if (typeof ctx.effect === 'function') {
+          try {
+            ctx.effect(() => () => {
+              try { modeTheme.dispose() } catch (_) { /* ignore */ }
+            })
+          } catch (_) { /* ignore */ }
+        }
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: '记忆核心' }, GlyphBook))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, BoundaryApp))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: PANEL_ID + '-onboarding', order: 20 }, OverlayApp))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: PANEL_ID + '-modes', order: 19 }, () => h(PanelBoundary, null, h(ModeRuntime, { ctx, themeApi: modeTheme, layerInstance: LAYER_INSTANCE }))))
       },
     }
   },

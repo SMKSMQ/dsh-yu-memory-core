@@ -342,7 +342,7 @@ ok('10.9 运行与设置：状态实时读闭包；设置写入即改 getCfg 同
     assert.equal(st.automation.reviewGapHours, 6)
     assert.equal(st.automation.lastAutoRecallAt, NOW)
     let settings = h.service.settings()
-    assert.equal(settings.rows.length, 20)
+  assert.equal(settings.rows.length, 21)
     assert.equal(settings.rows.find((r) => r.key === 'reviewGapHours').group, 'control')
     assert.equal(settings.rows.find((r) => r.key === 'recallTopK').group, 'recall')
     assert.equal(settings.rows.find((r) => r.key === 'useCap').group, 'weight')
@@ -446,7 +446,8 @@ await okAsync('10.11 HTTP 接口：GET 只读映射；POST 必须同源+自定�
     assert.equal((await callApi(service, 'POST', '/preview', { body: { query: '樱桃' }, headers: { ...same, origin: 'http://evil.example' } })).status, 403, '跨站 Origin')
     assert.equal((await callApi(service, 'POST', '/preview', { rawBody: '{not-json', headers: same })).status, 400)
     assert.equal((await callApi(service, 'POST', '/nope', { body: {}, headers: same })).status, 404)
-    const preview = await callApi(service, 'POST', '/preview', { body: { query: '樱桃测试台' }, headers: same })
+    // 回忆测试台现在必须带模式（或会话）；这个老夹具没有归属账，用工作模式验只读预览。
+    const preview = await callApi(service, 'POST', '/preview', { body: { query: '樱桃测试台', mode: 'work' }, headers: same })
     assert.equal(preview.status, 200)
     assert.equal(preview.json.data.readOnly, true)
     assert.equal(preview.json.data.top[0].card.id, 'a1')
@@ -606,13 +607,14 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   const regs = []
   const injected = []
   mod.apply({ slots: { inject(name, fn) { injected.push(name); fn() }, register(meta, comp) { regs.push({ meta, comp }); return () => {} } } })
-  assert.deepEqual(injected.sort(), ['main', 'shell.overlay', 'sidebar.panellist'])
+  // 双模式选择器与首次使用指引各自占一个 shell.overlay；两个都是合法全局浮层。
+  assert.deepEqual(injected.sort(), ['main', 'shell.overlay', 'shell.overlay', 'sidebar.panellist'])
   assert.equal(regs.every((r) => typeof r.comp === 'function'), true)
   const main = regs.find((r) => r.meta.name === 'main')
   assert.equal(main.meta.key, 'yu-memory-core')
   const side = regs.find((r) => r.meta.name === 'sidebar.panellist')
   assert.equal(side.meta.label, '记忆核心')
-  const overlay = regs.find((r) => r.meta.name === 'shell.overlay')
+  const overlay = regs.find((r) => r.meta.id === 'yu-memory-core-onboarding')
   assert.ok(overlay, '首次使用指引应挂在全局 shell.overlay，而不是记忆图书馆页内')
   assert.equal(overlay.meta.id, 'yu-memory-core-onboarding')
   assert.equal(typeof overlay.comp, 'function')
@@ -649,17 +651,17 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(src, /className: 'ymc-field-error', id: errorId, role: 'alert'/)
   // 图书馆目录化：首页只取概览，翻目录才带分页参数取摘要，点开某张卡才按 id 取全文。
   assert.match(src, /function useResource\(path, version, headers\)/)
-  assert.match(src, /useResource\('\/library\/overview', version\)/)
+  assert.match(src, /useResource\('\/library\/overview\?view=' \+ encodeURIComponent\(areaView\) \+ modeQ, version\)/)
   assert.match(src, /const catalogPath = wantsCatalog && !active \? '\/library\?' \+ params\.toString\(\) : null/)
   assert.match(src, /params\.set\('page', String\(page\)\)/)
   assert.match(src, /params\.set\('pageSize', String\(pageSize\)\)/)
-  assert.match(src, /useResource\(id \? '\/library\/card\?id=' \+ encodeURIComponent\(id\) : null, version\)/)
+  assert.match(src, /useResource\(id \? '\/library\/card\?id=' \+ encodeURIComponent\(id\) \+ '&' \+ q : null, version\)/)
   assert.match(src, /className: 'ymc-overview-cta'/)
   assert.match(src, /className: 'ymc-topic-tile'/)
   assert.match(src, /className: 'ymc-page-num'/)
   assert.match(src, /function pageLinks\(current, total\)/)
   assert.match(src, /\[12, 24, 48\]\.map\(\(n\) => h\('option'/)
-  assert.match(src, /selectedId \? h\(CardDialog, \{ id: selectedId, version, notify, bump, onClose: \(\) => setSelectedId\(null\) \}\) : null/)
+  assert.match(src, /selectedId \? h\(CardDialog, \{ id: selectedId, version, view: areaView, activeMode, notify, bump, onClose: \(\) => setSelectedId\(null\) \}\) : null/)
   // 星图滚轮缩放只能由画布自己的非被动监听器消费；移出画布不拦截页面滚动。
   assert.match(src, /function starWheelView\(view, rectW, rectH, clientX, clientY, deltaY, deltaMode = 0\)/)
   assert.match(src, /wrap\.addEventListener\('wheel', onWheel, \{ passive: false \}\)/)
@@ -746,7 +748,6 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.ok(coreAlpha(3) < 0.70, '普通三星常态发光要明显低于旧版约0.94，避免颗颗抢眼')
   assert.match(src, /const tw = calm \? 0\.94 : 0\.88 \+ 0\.12/)
   assert.match(src, /starCoreAlpha\(w\) \* tw \* starLight \* \(isHot \? 1 \+ 0\.28 \* haloMix : 1 \+ 0\.42 \* haloLift\)/)
-  assert.match(src, /starCoreAlpha\(w\) \* tw \* dim \* \(activeOn && active \? 1\.12 : 1\)/)
   assert.match(src, /\(isMatch \? \(active \? 1\.22 : 1\) : 0\.10\) \* starCoreAlpha\(w\)/)
   // 悬停邻星：只点亮与悬停星有直接连线的星，不扩到第二跳；描出的线也都直接连着悬停星。
   const starHoverHalo = mod.__test && mod.__test.starHoverHalo
@@ -790,7 +791,7 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(src, /if \(hot && hotCluster && !active\)/)
   assert.match(src, /const haloLift = [^\n]+haloMix/)
   assert.match(src, /for \(const pass of \[\{ w: 5\.0 \* Math\.sqrt\(zoom\), a: 0\.12 \}, \{ w: 1\.35 \* Math\.sqrt\(zoom\), a: 0\.55 \}\]\)/)
-  assert.match(src, /if \(haloLift > 0\)[\s\S]{0,260}const haloAura = starSprite\(s\.card\.kind, w, true\)[\s\S]{0,160}starClamp\(0\.58 \* haloLift \* starLight, 0, 1\)/)
+  assert.match(src, /if \(haloLift > 0\)[\s\S]{0,260}const haloAura = starSprite\(s\.card, w, true\)[\s\S]{0,160}starClamp\(0\.58 \* haloLift \* starLight, 0, 1\)/)
   assert.match(src, /\(sprite\.size \+ \(isHot \? 2\.8 \* haloMix : 0\) \+ 2\.6 \* haloLift\)/)
   // v0.19.0 主题近景的星光流动：只在已聚焦的主题里，让少量柔光沿本来就存在的连线滑过；不新造关系、不撒粒子。
   const starFlowPlan = mod.__test && mod.__test.starFlowPlan
@@ -840,7 +841,7 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(src, /ctx\.globalCompositeOperation = 'lighter'/)
   assert.match(src, /const glint = starFlowSprite\(flow\.rgb\)/)
   assert.match(src, /if \(!flowName && focusMix <= 0\.015\) lastFocusRef\.current = null/)
-  // v0.21.0 总星图的夜航微尘：总览就有缓慢漂移的碎光，是时间线河面同源的冷暖颜色；
+// v0.21.0 总星图的夜航微尘：总览就有缓慢漂移的碎光，沿用星图的冷暖颜色；
   // 只是背景氛围，不是卡片命中项；搜索和近景会主动让位，减弱动效时停在安静的位置。
   const driftAt = mod.__test && mod.__test.starDriftAt
   const driftMotes = mod.__test && mod.__test.starDriftMotes
@@ -871,7 +872,7 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
     assert.deepEqual(calmA, calmB, '减少动态效果时，微尘不能漂移或闪烁')
     assert.ok(calmA.alpha > 0 && calmA.alpha <= mote.alpha * 0.72 + 1e-12, '安静模式下只保留很轻的静态微尘')
   }
-  assert.deepEqual([...tints.keys()].sort(), [[159, 208, 255].join(','), [221, 204, 239].join(','), [255, 224, 170].join(',')].sort(), '微尘沿用时间线的冷蓝、月紫、暖金三色')
+  assert.deepEqual([...tints.keys()].sort(), [[159, 208, 255].join(','), [221, 204, 239].join(','), [255, 224, 170].join(',')].sort(), '微尘沿用星图的冷蓝、月紫、暖金三色')
   assert.equal(driftAt(null, 1160, 812, 1000, false), null)
   assert.equal(driftAt(driftMotes[0], 0, 812, 1000, false), null)
   assert.equal(driftAt(driftMotes[0], 1160, NaN, 1000, false), null)
@@ -892,7 +893,7 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(src, /function drawStarDrift\(ctx, w, h, time, calm, light\)/)
   assert.match(src, /drawStarDrift\(ctx, cssW, cssH, calm \? 0 : ms, calm, active \? 0\.24 : 1 - 0\.66 \* focusMix\)/)
   assert.match(src, /总览也有呼吸：微尘只在背景里漂；搜索时让位给被照亮的星，进入主题近景时随 focusMix 退到很轻/)
-  assert.equal((src.match(/drawStarDrift\(/g) || []).length, 2, '只在星图定义并调用一次，不能误加到时间线或全局层')
+  assert.equal((src.match(/drawStarDrift\(/g) || []).length, 2, '只在星图定义并调用一次，不能误加到全局层')
   // v0.16.0 点主题名看那片星：纯取景函数只算相机，不碰星位/存储；动画由画布自己的帧循环推进，可被接管和收回。
   const starFocusView = mod.__test && mod.__test.starFocusView
   assert.equal(typeof starFocusView, 'function')
@@ -995,90 +996,6 @@ await okAsync('10.13 客户端模块：无 JSX 构建依赖，向 DSH 注册左�
   assert.match(src, /if \(!layers\.length\) return[\s\S]{0,800}createRadialGradient/)
   assert.match(src, /drawStarMist\(ctx, c, x, y, Math\.max\(12, c\.cloudR \* scale\), cloudLight, calm \? 0 : ms, calm\)/)
   assert.match(src, /const cloudLight = focusOf\(c\) \* \(1 \+ 0\.11 \* focusMix\)/)
-})
-
-await okAsync('10.13a 时间线星河：只按真实入馆日期铺开，日团冷暖与浓淡由真实卡片决定，氛围尘不冒充记录', async () => {
-  let captured = null
-  const oldWindow = globalThis.window
-  try {
-    globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
-    const url = pathToFileURL(path.resolve(import.meta.dirname, '../client.js')).href + '?timeline=' + Date.now()
-    await import(url)
-  } finally {
-    if (oldWindow === undefined) delete globalThis.window
-    else globalThis.window = oldWindow
-  }
-  const stub = new Proxy({ createElement: () => null, Component: class { constructor(props) { this.props = props } } }, { get(t, k) { return k in t ? t[k] : () => {} } })
-  const mod = captured.factory((name) => { if (name === 'react') return stub; throw new Error('unexpected require ' + name) })
-  const src = fs.readFileSync(path.resolve(import.meta.dirname, '../client.js'), 'utf8')
-  const buildTimeline = mod.__test && mod.__test.buildTimeline
-  const timelineGeometry = mod.__test && mod.__test.timelineGeometry
-  const timelineMood = mod.__test && mod.__test.timelineMood
-  assert.equal(typeof buildTimeline, 'function')
-  assert.equal(typeof timelineGeometry, 'function')
-  assert.equal(typeof timelineMood, 'function')
-  const at = (day, hour = 12) => new Date(2026, 11, day, hour).toISOString()
-  const cards = [
-    { id: 'tl-a1', title: '暖一', kind: 'anchor', weight: 5, used: 2, createdAt: at(1) },
-    { id: 'tl-a2', title: '暖二', kind: 'anchor', weight: 3, used: 0, createdAt: at(1) },
-    { id: 'tl-k1', title: '冷一', kind: 'knowledge', weight: 4, used: 0, createdAt: at(1) },
-    { id: 'tl-a3', title: '暖三', kind: 'anchor', weight: 4, used: 0, createdAt: at(3) },
-    { id: 'tl-bad', title: '坏时间', kind: 'anchor', weight: 1, createdAt: 'not-a-date' },
-  ]
-  const timeline = buildTimeline(cards)
-  assert.equal(timeline.days.length, 3, '12/1 到 12/3 之间的空白日也要保留，不能跳号')
-  assert.deepEqual(timeline.days.map((d) => d.items.length), [3, 0, 1])
-  assert.equal(timeline.skipped, 1)
-  assert.equal(timeline.days.flatMap((d) => d.items).every((c) => c.id.startsWith('tl-')), true)
-  const mixed = timelineMood(timeline.days[0])
-  assert.equal(mixed.total, 3)
-  assert.equal(mixed.warmCount, 2)
-  assert.equal(mixed.coolCount, 1)
-  assert.equal(mixed.used, 1)
-  assert.ok(Math.abs(mixed.warmShare - 2 / 3) < 1e-12)
-  assert.ok(Math.abs(mixed.coolShare - 1 / 3) < 1e-12)
-  assert.equal(mixed.temperature, 'warm')
-  assert.deepEqual(mixed.rgb, [223, 215, 184], '混居日颜色按真实张数混合，不是整团硬涂成金色')
-  assert.ok(mixed.strength > 0.28 && mixed.strength <= 1)
-  const empty = timelineMood(timeline.days[1])
-  assert.equal(empty.total, 0)
-  assert.equal(empty.strength, 0)
-  assert.deepEqual(empty.rgb, [255, 216, 148])
-  const pureWarm = timelineMood(timeline.days[2])
-  assert.deepEqual(pureWarm.rgb, [255, 216, 148])
-  assert.equal(pureWarm.temperature, 'warm')
-  // 全锚点偏暖、知识占多数偏冷、混合时两层比例相加为1；无效输入不抛错。
-  assert.equal(timelineMood({ key: 'k', items: [{ kind: 'knowledge', weight: 3 }, { kind: 'knowledge', weight: 4 }, { kind: 'anchor', weight: 3 }] }).temperature, 'cool')
-  const balanced = timelineMood({ key: 'm', items: [{ kind: 'knowledge', weight: 3 }, { kind: 'anchor', weight: 3 }] })
-  assert.equal(balanced.temperature, 'balanced')
-  assert.ok(Math.abs(balanced.warmShare - 0.5) < 1e-12 && Math.abs(balanced.coolShare - 0.5) < 1e-12)
-  assert.equal(timelineMood(null).total, 0)
-  const geom = timelineGeometry(timeline.days, 1000)
-  assert.equal(geom.centers.length, 3)
-  assert.equal(geom.centers[1].r, 0, '空白日只留刻度，不画假星')
-  assert.equal(geom.centers[1].stars.length, 0)
-  assert.ok(geom.centers[0].r > 0 && geom.centers[2].r > 0)
-  assert.ok(geom.centers[0].x < geom.centers[1].x && geom.centers[1].x < geom.centers[2].x)
-  assert.equal(geom.totalW >= 1000, true)
-  for (const center of geom.centers) {
-    for (const star of center.stars) {
-      const dx = star.x - center.x
-      const dy = star.y - center.cy
-      assert.equal(Number.isFinite(star.x) && Number.isFinite(star.y), true)
-      assert.ok(Math.hypot(dx, dy) <= center.r + 1e-9, '每颗星都留在当天星团边缘内，不越过邻日刻度')
-      assert.ok(dx * dx + dy * dy > 0, '星与所属日团中心不能重合')
-    }
-  }
-  assert.match(src, /const ratio = Math\.pow\(unit, 0\.58\) \* \(0\.88 \+/)
-  assert.equal(src.includes('const angle = j * STAR_GOLDEN + phase'), false, '时间线不能退回逐行旋转的规则同心螺旋')
-  assert.match(src, /const TIMELINE_MOTES = \(\(\) => \{/)
-  assert.match(src, /function timelineMood\(day\)/)
-  assert.match(src, /function timelineDayAura\(ctx, center, mood, activeOn, time, calm\)/)
-  assert.match(src, /function drawTimelineAtmosphere\(ctx, W, H, baseY, time, calm\)/)
-  assert.match(src, /timelineDayAura\(ctx, c, moods\.get\(d\.key\), d\.key === activeKeyRef\.current, calm \? 0 : ms, calm\)/)
-  assert.match(src, /河床的细尘只是极淡的氛围底纹，不参与命中、点击或计数；会发光的日团全部来自真实卡片/)
-  assert.match(src, /const phase = calm \? \(i \+ 0\.5\) \/ 11 :/)
-  assert.match(src, /activeMood && activeMood\.coolCount > 0 \? ' · 暖金 ' \+ activeMood\.warmCount \+ ' \/ 冷蓝 ' \+ activeMood\.coolCount/)
 })
 
 ok('10.14 冷却不改写门槛分母：高分卡冷却后，其余卡的 tier 与 bestRelevance 仍用冷却前全体最高分', () => {

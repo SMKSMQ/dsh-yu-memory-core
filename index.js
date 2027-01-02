@@ -46,6 +46,19 @@ import {
 import {
   addVisualCard, searchVisualCards, listVisualCards, removeVisualCard, formatVisualHit,
 } from './lib/visual-card.js'
+import {
+  ensureSessionMode, getSessionMode, sessionIdsOf, modeLabel,
+} from './lib/mode-state.js'
+import { readModeContext, modeAllowsCard } from './lib/mode-read.js'
+import { readNoteStyleRows, foldNoteStyleRows, decoratePendingNote } from './lib/note-style.js'
+import {
+  runAutoConsolidation, loadAutoConsolidateState, maybeIdleAutoConsolidate,
+} from './lib/auto-consolidate.js'
+import {
+  readAutoPolicy, writeAutoPolicy, formatAutoPolicyReport,
+  autoAssignMissing, reclassifyCardBucket, attributionSummary,
+  SHARED_CATEGORY_IDS,
+} from './lib/mode-auto.js'
 
 export const name = 'yu-memory-core'
 export const inject = ['tools', 'systemPrompt']
@@ -98,9 +111,36 @@ export function apply(ctx, config = {}) {
   // getCfg 始终返回最新配置（memory_config 改了立即读到）。
   let autoHooks = { stats: {}, tickOnce: () => null }
   let apiInfo = { installed: false, reason: 'not initialized' }
+  // MODE-3：自动固化跟随“对话沉默超过设定间隔后的自动整理”触发，不在启动后或每几分钟定时转正。
+  const autoConsolidateLive = { running: false, lastRunAt: null, lastPromoted: 0, lastError: null, lastSkipped: null, lastSilenceAt: null }
   try {
     autoHooks = installAutoHooks(ctx, () => cfg, {
       onEvent: (ev) => { recordAutoEvent(ev) },
+      onIdleConsolidate: async (now) => {
+        if (autoConsolidateLive.running) return
+        autoConsolidateLive.running = true
+        try {
+          let selection = null
+          try { selection = resolveAutoSelection() } catch { selection = null }
+          const r = await maybeIdleAutoConsolidate(cfg.root, getPluginService('llm'), {
+            now, getSelection: () => selection, cfg,
+          })
+          autoConsolidateLive.lastSkipped = r.skipped || null
+          if (!r.skipped) {
+            autoConsolidateLive.lastRunAt = (now instanceof Date ? now : new Date(now)).toISOString()
+            autoConsolidateLive.lastPromoted = (r.promoted || []).length
+            autoConsolidateLive.lastSilenceAt = r.silenceAt || null
+            autoConsolidateLive.lastError = r.errors && r.errors.length ? JSON.stringify(r.errors).slice(0, 300) : null
+            recordAutoEvent({ type: 'auto-consolidate', mode: 'idle', promoted: autoConsolidateLive.lastPromoted, kept: (r.kept || []).length, errors: (r.errors || []).length })
+          } else if (r.skipped === 'no_model_route' || r.skipped === 'no_llm') {
+            autoConsolidateLive.lastSkipped = r.skipped
+          }
+        } catch (e) {
+          autoConsolidateLive.lastError = 'auto-consolidate: ' + (e && e.message ? e.message : String(e))
+        } finally {
+          autoConsolidateLive.running = false
+        }
+      },
     })
   } catch (e) {
     autoHooks.stats = { lastError: { at: new Date().toISOString(), message: 'installAutoHooks: ' + e.message } }
@@ -180,7 +220,7 @@ export function apply(ctx, config = {}) {
 
   const candidateTool = {
     name: 'memory_candidate',
-    description: '记一张候选卡（白天碰到要紧事、聊到一半没聊完的事、值得隔夜再挑的事）：当场存下，等收工/早安巩固时再提名转正；只写当前记忆库。',
+    description: '记一张候选卡（白天碰到要紧事、聊到一半没聊完的事、值得隔夜再挑的事）：当场存下；收工时插件自动固化会判断是否转正，用户可纠正；只写当前记忆库。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -342,7 +382,7 @@ export function apply(ctx, config = {}) {
 
   const journalTool = {
     name: 'memory_journal',
-    description: '给当天小账本追加一条原始记录（按天归档，只追加不改旧行）。照日常习惯用：碰到想给今天留个印的事——用户近况、心情、工作或生活里的进展、计划约定、一起经历的小事或做成的事——就用一两句记下真实发生的（日常聊天 source 用 chat）；不是每条消息都记，也不必非等大事。查资料、随口瞎扯一般不单独记，真有想留的再顺手带一笔。小账本是当天轻记录，不等于长期卡；别逐句转录，一个话题通常合并一条，别为每句话多开一次工具回合。收工/早安初筛时它作为当天原料。',
+    description: '给当天小账本追加一条原始记录（按天归档，只追加不改旧行）。小账本只保留最近 7 天（可在配置里改保留天数），超期日期会先自动完成初筛登记，再清理原文；候选、长期卡和挂念不受影响。照日常习惯用：碰到想给今天留个印的事——用户近况、心情、工作或生活里的进展、计划约定、一起经历的小事或做成的事——就用一两句记下真实发生的（日常聊天 source 用 chat）；不是每条消息都记，也不必非等大事。查资料、随口瞎扯一般不单独记，真有想留的再顺手带一笔。小账本是当天轻记录，不等于长期卡；别逐句转录，一个话题通常合并一条，别为每句话多开一次工具回合。收工/早安初筛时它作为当天原料。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -355,10 +395,14 @@ export function apply(ctx, config = {}) {
       required: ['eventId', 'text'],
     },
     output: OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
       try {
-        const r = addJournalEntry(cfg.root, { eventId: args.eventId, text: args.text, source: args.source, at: args.at })
-        return { text: `已写入小账本：${cfg.root}\\${r.file.replaceAll('/', '\\')}\n${r.line}` }
+        const ids = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+        const mode = ids.sessionId
+          ? ensureSessionMode(cfg.root, ids.sessionId, { parentSessionId: ids.parentSessionId || null, source: 'tool:journal', at: new Date() }).mode
+          : null
+        const r = addJournalEntry(cfg.root, { eventId: args.eventId, text: args.text, source: args.source, at: args.at, mode })
+        return { text: `已写入小账本：${cfg.root}\\${r.file.replaceAll('/', '\\')}${mode ? `｜模式 ${modeLabel(mode)}` : ''}\n${r.line}` }
       } catch (e) {
         return { text: `小账本没写上：${e.message}` }
       }
@@ -456,7 +500,7 @@ export function apply(ctx, config = {}) {
           }
           if (r.carriedOver.length > 10) lines.push(`…还有 ${r.carriedOver.length - 10} 条`)
         }
-        lines.push(`已写巩固日志：${r.log.action}（forDay ${r.forDay}）。下一步：由鱼复核，对值得留的逐条调用 memory_promote 定 weight/tone/主题并转正；早安时再调用 memory_demote_stale 把过期未选中的候选降权。`)
+        lines.push(`已写巩固日志：${r.log.action}（forDay ${r.forDay}）。下一步：由鱼复核，对值得留的逐条调用 memory_promote 定 weight/tone/主题并转正；来不及或不在场的候选会在对话沉默超过设定间隔（默认 6 小时）后的自动整理里由模型自动固化；早安时再调用 memory_demote_stale 把过期未选中的候选降权。`)
         return { text: lines.join('\n') }
       } catch (e) {
         return { text: `初筛没做成：${e.message}` }
@@ -466,7 +510,7 @@ export function apply(ctx, config = {}) {
 
   const promoteTool = {
     name: 'memory_promote',
-    description: '早安转正（睡觉整理第二步）：复核后把一张 candidate 候选转正进长期库——定 weight(1-5)、tone、主题、线索，新建锚点卡 anchors/<id>.md 或知识条目 knowledge/entries/<id>.md（kind=anchor|knowledge|both，默认 anchor）；只新建不覆盖，候选追加 promoted 快照并写巩固日志。',
+    description: '转正一张 candidate 候选进长期库——定 weight(1-5)、tone、主题、线索，新建锚点卡 anchors/<id>.md 或知识条目 knowledge/entries/<id>.md（kind=anchor|knowledge|both，默认 anchor）；只新建不覆盖，候选追加 promoted 快照并写巩固日志。AI 可直接调用它完成收工/复核转正，不必等用户逐张确认，用户只负责纠正。转正时请由 AI 自己判断归属并尽量传 bucket（companion 陪伴／work 工作／shared 共享）与 bucketReason；只有确属授权共享类别才传 shared 并给 shareCategory，未授权会回退本地规则。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -489,16 +533,38 @@ export function apply(ctx, config = {}) {
         content: { type: 'string', description: '仅知识条目：正文（一句话道理）。' },
         cardId: { type: 'string', description: '可选：指定锚点卡 id，不填自动生成。' },
         knowledgeId: { type: 'string', description: '可选：指定知识条目 id，不填自动生成。' },
+        bucket: { type: 'string', enum: ['companion', 'work', 'shared'], description: '可选：AI 建议的归属（陪伴/工作/共享）；不填由本地规则自动判定。' },
+        shareCategory: { type: 'string', description: `可选：bucket=shared 时的授权共享类别 id：${SHARED_CATEGORY_IDS.join(' / ')}；类别未授权时不会自动共享。` },
+        bucketReason: { type: 'string', description: '可选：归属判定的一句话理由。' },
       },
       required: ['candidateId', 'weight'],
     },
     output: OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
       try {
-        const r = promoteCandidate(cfg.root, args)
+        let originMode
+        try {
+          const ids = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+          const bound = ids.sessionId ? getSessionMode(cfg.root, ids.sessionId) : null
+          originMode = bound && bound.mode ? bound.mode : undefined
+        } catch { originMode = undefined }
+        const r = promoteCandidate(cfg.root, {
+          ...args,
+          originMode,
+          aiBucket: args.bucket,
+          aiSharedCategory: args.shareCategory,
+          aiReason: args.bucketReason,
+        })
         const lines = r.cards.map((c) => `- ${c.kind === 'anchor' ? '锚点卡' : '知识条目'}：${c.id} → ${cfg.root}\\${c.rel.replaceAll('/', '\\')}`)
         lines.push(`候选 ${r.candidateId} 已转为 promoted（weight ${r.candidate.weight}，tone ${r.candidate.tone || '无'}，主题 ${r.candidate.topic || '未定'}）。`)
         lines.push(`已写巩固日志 promote ${r.logs.length} 条。`)
+        for (const a of r.attributions || []) {
+          const label = { companion: '陪伴卡', work: '工作卡', shared: '共享卡' }[a.verdict?.bucket] || a.verdict?.bucket || '未分类'
+          if (a.assigned) lines.push(`自动归属：${a.cardId} → ${label}${a.row?.classification?.category ? `（${a.row.classification.draftNote || a.row.classification.category}）` : ''}；理由：${a.verdict?.reason || '本地自动规则'}`)
+          else if (a.skipped === 'already_assigned') lines.push(`归属保持：${a.cardId} 已有生效归属，不覆盖`)
+          else lines.push(`归属未写：${a.cardId}（${a.skipped || '未知原因'}）`)
+        }
+        if (r.attributionError) lines.push(`注意：自动归属失败（卡片与日志已写好）：${r.attributionError}`)
         return { text: '转正完成：\n' + lines.join('\n') }
       } catch (e) {
         return { text: `转正没做成：${e.message}` }
@@ -569,22 +635,30 @@ export function apply(ctx, config = {}) {
       },
     },
     output: OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
       try {
         const now = new Date()
-        const r = await recallSmart(cfg.root, { text: args.text || '', context: args.context, clues: args.clues, topK: args.topK, cfg, expandTasks: true, diagnostics: true })
+        const ids = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+        let mode = null
+        if (ids.sessionId) {
+          mode = ensureSessionMode(cfg.root, ids.sessionId, { parentSessionId: ids.parentSessionId || null, source: 'tool:recall', at: now }).mode
+        } else if (args.conversationId) {
+          const existing = getSessionMode(cfg.root, args.conversationId)
+          mode = existing ? existing.mode : null
+        }
+        const r = await recallSmart(cfg.root, { text: args.text || '', context: args.context, clues: args.clues, topK: args.topK, cfg, expandTasks: true, diagnostics: true, mode })
         try {
           const q = [args.text || '', args.context ? `[上下文] ${args.context}` : ''].filter(Boolean).join('\n')
-          recordRecallShadow(cfg.root, { source: 'manual', agentId: args.conversationId || null, query: q, r, now })
+          recordRecallShadow(cfg.root, { source: 'manual', agentId: args.conversationId || ids.sessionId || null, query: q, r, now, mode: r.mode || mode })
         } catch { /* 影子失败不影响召回输出 */ }
         try {
           const eq = args.text ? (args.context ? buildRecallQuery(args.text, args.context) : args.text) : ''
-          recordEvidenceShadow(cfg.root, { source: 'manual', agentId: args.conversationId || null, query: eq, r, now })
+          recordEvidenceShadow(cfg.root, { source: 'manual', agentId: args.conversationId || ids.sessionId || null, query: eq, r, now, mode: r.mode || mode })
         } catch { /* REF-1 影子失败不影响召回输出 */ }
         const engineNote = r.engine === 'vector'
           ? ` ｜ 引擎：本地向量语义${r.vector && Number.isFinite(r.vector.encodeMs) ? `（编码 ${r.vector.encodeMs}ms）` : ''}`
           : r.engine === 'keyword-fallback' ? ' ｜ 引擎：关键词（向量失败已回退）' : ''
-        const head = `召回线索：${r.clues.length ? r.clues.join('、') : '（无）'} ｜ 命中 ${r.matchedCount} / 长期卡 ${r.activeCount} 张 ｜ 取前 ${r.top.length} 张（最多 ${r.topK}）${engineNote}`
+        const head = `召回线索：${r.clues.length ? r.clues.join('、') : '（无）'}${r.mode ? ` ｜ 模式：${modeLabel(r.mode)}` : ''} ｜ 命中 ${r.matchedCount} / 长期卡 ${r.activeCount} 张 ｜ 取前 ${r.top.length} 张（最多 ${r.topK}）${engineNote}`
         const lines = [head]
         if (r.pendingOpenTotal > 0) {
           lines.push(`挂念账 open ${r.pendingOpenTotal} 条（醒来/收工先翻，目的别丢）：`)
@@ -613,6 +687,9 @@ export function apply(ctx, config = {}) {
           if (c.topic) bits.push(`主题${c.topic}`)
           if (c.section) bits.push(`分区${c.section}`)
           if (c.exemptFlag) bits.push('豁免')
+          if (c.modeBucket) bits.push(`归属${c.modeBucket === 'companion' ? '陪伴' : c.modeBucket === 'work' ? '工作' : '共享'}`)
+          if (c.styleStatus === 'applied') bits.push('已用当前模式文风')
+          if (c.styleFallback) bits.push('原文兜底')
           lines.push('')
           lines.push(`${i + 1}. ${bits.join('｜')}｜综合 ${it.score.total}（第一 ${it.score.first}，用到 +${it.score.second}，衰减 ${it.score.decay}）${it.hits.length ? `｜命中：${it.hits.join('、')}` : ''}`)
           if (c.useWhen) lines.push(`适用：${c.useWhen}`)
@@ -641,26 +718,40 @@ export function apply(ctx, config = {}) {
       required: ['conversationId'],
     },
     output: OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
       try {
+        const sessionIds = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+        let mode = null
+        if (sessionIds.sessionId) {
+          mode = ensureSessionMode(cfg.root, sessionIds.sessionId, { parentSessionId: sessionIds.parentSessionId || null, source: 'tool:mark-used', at: new Date() }).mode
+        } else if (args.conversationId) {
+          const existing = getSessionMode(cfg.root, args.conversationId)
+          mode = existing ? existing.mode : null
+        }
         const ids = [...new Set([
           ...(Array.isArray(args.cardIds) ? args.cardIds : []),
           ...(args.cardId ? [args.cardId] : []),
         ].map((x) => String(x || '').trim()).filter(Boolean))]
         if (!ids.length) return { text: '用到没记上：cardId 或 cardIds 至少填一个。' }
         if (ids.length > 20) return { text: '用到没记上：一次最多记 20 张，分两次来吧。' }
+        // MODE-2 硬隔离：陪伴模式不允许给工作卡/未分类卡记用上（既不读正文，也不通过记账确认它存在）。
+        if (mode) {
+          const mctx = readModeContext(cfg.root, mode)
+          const blocked = ids.filter((id) => !modeAllowsCard(mctx, id))
+          if (blocked.length) return { text: `用到没记上：这些卡在当前${modeLabel(mode)}读不到：${blocked.join('、')}` }
+        }
         if (ids.length === 1) {
-          const r = markUsed(cfg.root, { cardId: ids[0], conversationId: args.conversationId }, cfg)
+          const r = markUsed(cfg.root, { cardId: ids[0], conversationId: args.conversationId, mode }, cfg)
           if (r.already) {
             return { text: `这张卡（${r.cardId}）在当前对话已记过一次用上，不重复 +1；当前 used=${r.entry.used}，第二权重 +${r.second.toFixed(2)}。` }
           }
-          try { recordUseShadow(cfg.root, { cardId: r.cardId, conversationId: r.conversationId }) } catch { /* 影子失败不影响记账 */ }
-          return { text: `已记用上：${r.cardId}｜used=${r.entry.used}｜第二权重 +${r.second.toFixed(2)}｜对话 ${r.conversationId}` }
+          try { recordUseShadow(cfg.root, { cardId: r.cardId, conversationId: r.conversationId, mode: r.mode || mode }) } catch { /* 影子失败不影响记账 */ }
+          return { text: `已记用上：${r.cardId}｜used=${r.entry.used}｜第二权重 +${r.second.toFixed(2)}｜对话 ${r.conversationId}${r.mode ? `｜模式 ${modeLabel(r.mode)}` : ''}` }
         }
-        const r = markUsedMany(cfg.root, { cardIds: ids, conversationId: args.conversationId }, cfg)
+        const r = markUsedMany(cfg.root, { cardIds: ids, conversationId: args.conversationId, mode }, cfg)
         for (const x of r.results) {
           if (x.already) continue
-          try { recordUseShadow(cfg.root, { cardId: x.cardId, conversationId: r.conversationId }) } catch { /* 影子失败不影响记账 */ }
+          try { recordUseShadow(cfg.root, { cardId: x.cardId, conversationId: r.conversationId, mode: r.mode || mode }) } catch { /* 影子失败不影响记账 */ }
         }
         const lines = r.results.map((x) => x.already
           ? `- ${x.cardId}：本对话已记过，不重复 +1（当前 used=${x.entry.used}，第二权重 +${x.second.toFixed(2)}）`
@@ -725,14 +816,23 @@ export function apply(ctx, config = {}) {
       },
     },
     output: OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
       try {
         const now = new Date()
         const rows = listPending(cfg.root, { status: args.status || 'open', state: args.state, limit: args.limit ?? 20, now })
         if (rows.length === 0) return { text: `挂念账（${args.status || 'open'}）是空的。` }
+        let mode = null
+        try {
+          const ids = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+          if (ids.sessionId) mode = ensureSessionMode(cfg.root, ids.sessionId, { parentSessionId: ids.parentSessionId || null, source: 'tool:pending-list', at: now }).mode
+        } catch { mode = null }
+        let folded = null
+        if (mode) { try { folded = foldNoteStyleRows(readNoteStyleRows(cfg.root)) } catch { folded = null } }
         const lines = rows.map((p) => {
-          const v = pendingView(p, now)
-          const bits = [`[${p.status}] ${p.id}`, shortTitle(p.title), v.stateLabel, `起于 ${p.openedAt}`]
+          const base = pendingView(p, now)
+          const v = folded ? decoratePendingNote(cfg.root, base, mode, folded) : base
+          const bits = [`[${p.status}] ${p.id}`, shortTitle(v.title), v.stateLabel, `起于 ${p.openedAt}`]
+          if (v.style && v.style.anyApplied) bits.push(`用${modeLabel(mode)}文风稿`)
           if (v.remindAt) bits.push(`时点 ${v.remindAt}`)
           if (v.expireAt) bits.push(`到期 ${v.expireAt}`)
           if (v.repeat && v.repeat !== 'once') bits.push(`重复 ${v.repeat === 'daily' ? '每天' : '每周'}`)
@@ -741,7 +841,7 @@ export function apply(ctx, config = {}) {
           if (v.remindedAt) bits.push(`提醒 ${v.remindCount || 0} 次，最近 ${v.remindedAt}`)
           if (p.status === 'open' && v.intentState === 'ready' && !v.reminderDue && v.reminded) bits.push('等回应，不重复催')
           if (p.status === 'closed') {
-            bits.push(`结果：${shortTitle(p.result || '', 60)}`)
+            bits.push(`结果：${shortTitle(v.result || '', 60)}`)
             if (v.resultEvidence) bits.push(`结果证据：${shortTitle(v.resultEvidence, 50)}`)
           }
           return `- ${bits.join('｜')}`
@@ -880,15 +980,27 @@ export function apply(ctx, config = {}) {
       },
     },
     output: OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
       try {
+        const sessionIds = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+        const mode = sessionIds.sessionId
+          ? ensureSessionMode(cfg.root, sessionIds.sessionId, { parentSessionId: sessionIds.parentSessionId || null, source: 'tool:weights', at: new Date() }).mode
+          : null
         const r = buildWeightLedger(cfg.root, { cfg })
-        const s = r.doc.summary
+        const mctx = readModeContext(cfg.root, mode)
+        const allCards = r.doc.cards
+        const cards = mctx.enabled ? allCards.filter((c) => modeAllowsCard(mctx, c.id)) : allCards
+        const s = {
+          active: cards.length,
+          exempt: cards.filter((c) => c.exempt).length,
+          sinking: cards.filter((c) => c.sinking).length,
+        }
         const limit = Number.isInteger(args.limit) && args.limit > 0 ? Math.min(args.limit, 100) : 20
-        const rows = r.doc.cards.slice(0, limit)
-        const lines = [`权重账本：长期卡 ${s.active} 张｜豁免 ${s.exempt}｜沉底 ${s.sinking}｜已刷新 ${cfg.root}\\usage\\weights.json`]
+        const rows = cards.slice(0, limit)
+        const modeNote = mctx.enabled ? ` ｜ 模式：${modeLabel(mctx.mode)}（只列当前模式可读的卡）` : ''
+        const lines = [`权重账本：长期卡 ${s.active} 张｜豁免 ${s.exempt}｜沉底 ${s.sinking}${modeNote}`]
         if (rows.length === 0) {
-          lines.push('长期卡库还是空的：先转正几张卡再来看账本。')
+          lines.push(mctx.enabled ? '当前模式下可读的长期卡还是空的。' : '长期卡库还是空的：先转正几张卡再来看账本。')
           return { text: lines.join('\n') }
         }
         lines.push(`（按综合分降序，少用的沉底；每 ${cfg.decayDays} 天没用到 -${cfg.decayStep}，封顶 -${cfg.decayCap}；用到一次 +${cfg.useBonus}，封顶 +${cfg.useCap}）`)
@@ -903,7 +1015,9 @@ export function apply(ctx, config = {}) {
           if (c.sinking) bits.push('沉底中')
           lines.push('- ' + bits.join('｜'))
         }
-        if (r.doc.cards.length > rows.length) lines.push(`…还有 ${r.doc.cards.length - rows.length} 条，账本全文在 ${cfg.root}\\usage\\weights.json`)
+        if (cards.length > rows.length) {
+          lines.push(`…还有 ${cards.length - rows.length} 条${mctx.enabled ? '（提高 limit 查看当前模式的其余卡）' : `，账本全文在 ${cfg.root}\\usage\\weights.json`}`)
+        }
         if (r.warnings.length) lines.push('警告：' + r.warnings.join('；'))
         return { text: lines.join('\n') }
       } catch (e) {
@@ -917,12 +1031,18 @@ export function apply(ctx, config = {}) {
     description: '查看豁免名单（Step 6.4）：承诺、雷点、weight 5、身份类（名字/称呼/关系/自我认知）——永不参与衰减；只读长期卡，不改卡片。',
     parameters: { type: 'object', additionalProperties: false, properties: {} },
     output: OUTPUT,
-    async execute() {
+    async execute(args, exec) {
       try {
+        const sessionIds = sessionIdsOf(exec && exec.agent ? exec.agent : null)
+        const mode = sessionIds.sessionId
+          ? ensureSessionMode(cfg.root, sessionIds.sessionId, { parentSessionId: sessionIds.parentSessionId || null, source: 'tool:exempt-list', at: new Date() }).mode
+          : null
         const r = listExemptions(cfg.root)
-        if (r.rows.length === 0) return { text: '豁免名单目前是空的。' }
-        const lines = r.rows.map((c) => `- [${reasonLabel(c.reason)}] ${c.kind === 'anchor' ? '锚点' : '知识'} ${c.id}｜${shortTitle(c.title)}｜w${c.weight}${c.topic ? `｜主题 ${c.topic}` : ''}`)
-        return { text: `豁免名单 ${r.rows.length} 张（不参与衰减，守住的记忆）：\n` + lines.join('\n') }
+        const mctx = readModeContext(cfg.root, mode)
+        const rows = mctx.enabled ? r.rows.filter((c) => modeAllowsCard(mctx, c.id)) : r.rows
+        if (rows.length === 0) return { text: mctx.enabled ? `当前${modeLabel(mctx.mode)}下豁免名单是空的。` : '豁免名单目前是空的。' }
+        const lines = rows.map((c) => `- [${reasonLabel(c.reason)}] ${c.kind === 'anchor' ? '锚点' : '知识'} ${c.id}｜${shortTitle(c.title)}｜w${c.weight}${c.topic ? `｜主题 ${c.topic}` : ''}`)
+        return { text: `豁免名单 ${rows.length} 张（不参与衰减，守住的记忆）${mctx.enabled ? `｜当前${modeLabel(mctx.mode)}可读` : ''}：\n` + lines.join('\n') }
       } catch (e) {
         return { text: `豁免名单没读出来：${e.message}` }
       }
@@ -1138,6 +1258,133 @@ export function apply(ctx, config = {}) {
     },
   }
 
+  const getPluginService = (name) => {
+    try { return typeof ctx.get === 'function' ? ctx.get(name) : undefined }
+    catch { return undefined }
+  }
+  const resolveAutoSelection = () => {
+    try {
+      const sel = getPluginService('agentDefaultModel')?.currentSelection?.()
+      if (sel && sel.provider && sel.model) return sel
+    } catch { /* 继续找主会话模型 */ }
+    try {
+      const agentsSvc = getPluginService('agents')
+      const list = agentsSvc && typeof agentsSvc.list === 'function' ? agentsSvc.list() : []
+      const mains = list.filter((a) => a && a.session?.header?.origin !== 'subagent')
+      const a = mains.find((x) => !x.status || x.status === 'idle') || mains[0]
+      const cur = a?.model?.current?.()
+      if (cur && cur.provider && cur.model) return { provider: cur.provider, model: cur.model }
+    } catch { /* 无模型路由 */ }
+    return null
+  }
+
+  const modeAutoTool = {
+    name: 'memory_mode_auto',
+    description: '双模式自动归属与授权共享：查看自动归属状态/挂念挂账与自动固化状态（status）；给所有未分类卡自动补归属（assign_missing）；用户纠正某张卡的归属（reclassify，追加新行不改旧行，自动程序之后不再覆盖）；查看或调整自动策略（set_policy：authorizedSharedCategories 授权共享类别、autoAssign、autoShareAuthorized、autoConsolidate、maxPromotePerRun）。自动固化只在对话沉默超过 reviewGapHours（默认 6 小时）的间隔自动整理时运行，不会一有新候选就转正。共享类别：identity_relationship（身份与关系原则）、promises_agreements（长期约定与承诺）、cross_mode_preferences（跨模式偏好与雷点）、shared_moments（重要共同经历）。用户明确授权改类别时才改。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: { type: 'string', enum: ['status', 'assign_missing', 'reclassify', 'set_policy'], description: '默认 status。' },
+        cardId: { type: 'string', description: 'reclassify 时的卡片 id。' },
+        bucket: { type: 'string', enum: ['companion', 'work', 'shared'], description: 'reclassify 时的目标归属。' },
+        shareCategory: { type: 'string', description: 'reclassify 为共享时的类别 id（可选）。' },
+        reason: { type: 'string', description: 'reclassify 的纠正理由。' },
+        authorizedSharedCategories: { type: 'array', items: { type: 'string' }, description: 'set_policy：用户授权可自动共享的类别 id 列表。' },
+        autoAssign: { type: 'boolean', description: 'set_policy：是否自动归属新卡/补账。' },
+        autoShareAuthorized: { type: 'boolean', description: 'set_policy：是否按授权类别自动共享。' },
+        autoConsolidate: { type: 'boolean', description: 'set_policy：是否在 6 小时间隔自动整理时由模型自动固化候选。' },
+        maxPromotePerRun: { type: 'integer', description: 'set_policy：每次自动固化最多转正几张（1-20）。' },
+      },
+    },
+    output: OUTPUT,
+    async execute(args = {}) {
+      try {
+        const action = args.action || 'status'
+        if (action === 'status') {
+          const policy = readAutoPolicy(cfg.root)
+          const sum = attributionSummary(cfg.root)
+          const st = loadAutoConsolidateState(cfg.root)
+          const lines = [
+            formatAutoPolicyReport(policy),
+            `归属现状：在役卡 ${sum.totalCards} 张｜已归属 ${sum.assigned}（自动 ${sum.auto} / 人工确认 ${sum.confirmed}）｜未分类 ${sum.unclassified}｜陪伴 ${sum.bucketCounts.companion} / 工作 ${sum.bucketCounts.work} / 共享 ${sum.bucketCounts.shared}`,
+            `自动固化最近运行：${st.lastRunAt || '（无）'}${st.lastSilenceRunAt ? `｜最近按沉默触发：${st.lastSilenceRunAt}` : ''}${st.lastError ? '｜最近错误：' + st.lastError : ''}`,
+          ]
+          return { text: lines.join('\n') }
+        }
+        if (action === 'assign_missing') {
+          const r = autoAssignMissing(cfg.root)
+          if (r.skipped) return { text: `自动补归属已关闭（${r.skipped}）。` }
+          const lines = [`自动补归属完成：新归属 ${r.assigned} 张（批次 ${r.batchId}）。`]
+          for (const it of r.results) {
+            if (!it.assigned) { lines.push(`- ${it.cardId} 跳过：${it.skipped}`); continue }
+            const label = { companion: '陪伴卡', work: '工作卡', shared: '共享卡' }[it.verdict.bucket] || it.verdict.bucket
+            lines.push(`- ${it.cardId} → ${label}：${it.verdict.reason}`)
+          }
+          const s = r.report
+          lines.push(`当前：在役 ${s.totalCards}｜已归属 ${s.assigned}（自动 ${s.auto} / 确认 ${s.confirmed}）｜未分类 ${s.unclassified}｜陪伴 ${s.bucketCounts.companion} / 工作 ${s.bucketCounts.work} / 共享 ${s.bucketCounts.shared}`)
+          return { text: lines.join('\n') }
+        }
+        if (action === 'reclassify') {
+          if (!args.cardId || !args.bucket) return { text: 'reclassify 需要 cardId 和 bucket。' }
+          const r = reclassifyCardBucket(cfg.root, args.cardId, args.bucket, {
+            reason: args.reason || '用户纠正归属', actor: 'user-correction', category: args.shareCategory || null,
+          })
+          if (!r.changed) return { text: `归属未变：${r.cardId} 已经是 ${r.bucket}。` }
+          return { text: `归属已纠正：${r.cardId} → ${r.bucket}（新行 revision ${r.row.revision}，旧行保留；理由：${r.row.reason || '用户纠正'}）。` }
+        }
+        if (action === 'set_policy') {
+          const patch = {}
+          for (const k of ['authorizedSharedCategories', 'autoAssign', 'autoShareAuthorized', 'autoConsolidate', 'maxPromotePerRun']) {
+            if (args[k] !== undefined) patch[k] = args[k]
+          }
+          if (Object.keys(patch).length === 0) return { text: 'set_policy 没有给出要修改的字段。' }
+          const next = writeAutoPolicy(cfg.root, patch, { actor: 'user-authorized' })
+          return { text: '自动策略已更新：\n' + formatAutoPolicyReport(next) }
+        }
+        return { text: `不认识的 action：${action}` }
+      } catch (e) {
+        return { text: `自动归属操作失败：${e.message}` }
+      }
+    },
+  }
+
+  const autoConsolidateTool = {
+    name: 'memory_auto_consolidate',
+    description: '立即跑一次短期记忆自动固化：插件用模型逐条判断候选是否转正（写长期卡并由 AI 自主判断归属），失败或保留的候选留待下次、不丢。平时只在对话沉默超过设定间隔（默认 6 小时）后的自动整理任务里运行，不会一有新候选就立即转正；AI 可在收工/复核时手动催一次（force 默认 true）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        force: { type: 'boolean', description: '是否忽略最小间隔立即运行，默认 true。' },
+      },
+    },
+    output: OUTPUT,
+    async execute(args = {}) {
+      try {
+        const llm = getPluginService('llm')
+        if (!llm || typeof llm.stream !== 'function') return { text: '自动固化跳过：llm 服务不可用。' }
+        const sel = resolveAutoSelection()
+        if (!sel) return { text: '自动固化跳过：没有可用的模型路由（provider/model）。' }
+        const r = await runAutoConsolidation(cfg.root, llm, {
+          getSelection: () => sel, force: args.force !== false, now: new Date(),
+        })
+        if (r.skipped) return { text: `自动固化跳过（${r.skipped}）。` }
+        const lines = [`自动固化完成（${sel.provider}/${sel.model}）：处理 ${r.processed || 0} 条｜转正 ${r.promoted.length} 张｜保留 ${r.kept.length} 张｜失败 ${r.errors.length} 条。`]
+        for (const p of r.promoted) {
+          const cards = (p.cards || []).map((c) => c.id).join(',')
+          lines.push(`- 转正 ${p.candidateId} → ${cards || '（无卡）'}`)
+          if (p.attributionError) lines.push(`  归属警告：${p.attributionError}`)
+        }
+        for (const k of r.kept) lines.push(`- 保留 ${k.candidateId}：${k.reason}`)
+        for (const e of r.errors) lines.push(`- 失败 ${e.candidateId ? e.candidateId + '：' : ''}${e.error || e}`)
+        return { text: lines.join('\n') }
+      } catch (e) {
+        return { text: `自动固化失败：${e.message}` }
+      }
+    },
+  }
+
   const heartTool = {
     name: 'memory_heart',
     description: '常驻心跳（Step 11 第一版，可选，默认关闭）：程序每 5 分钟走一拍（不调模型），沉默时只涨“念”并数“悬/攒”；他安静够久时用一个小模型独处写下“心里的天气”和想说的话（心声）；沉默够久、不在安静时段、次数/间隔都守规矩时，才叫醒主会话主动说一句很短的真心话；主动说过一次后等他回话，绝不连发。action：status（看内账）/ beat（手动走一拍）/ reflect（强制独处整理一次）/ speak（强制触发一次主动消息试验）/ enable / disable / snooze（静音，需 minutes）/ resume / set（调参数 key、value，如 tickMinutes、nianThreshold、maxSpeaksPerDay、idleReflectAfterMinutes、busyMode、provider、model）。',
@@ -1164,8 +1411,14 @@ export function apply(ctx, config = {}) {
     pendingAddTool, pendingListTool, pendingCloseTool, pendingUpdateTool, pendingRemindTool, pendingVoidTool,
     weightsTool, exemptListTool, rebuildIndexTool, backupTool,
     configTool, shadowTool, recentStateTool, visualCardTool, heartTool,
+    modeAutoTool, autoConsolidateTool,
   ]) {
     ctx.tools.register(tool)
+  }
+
+  // MODE-3：启动即给缺失归属的在役卡自动补账；自动固化只跟随“6 小时间隔自动整理”触发，不在这里另设定时器。
+  try { autoAssignMissing(cfg.root, { now: new Date() }) } catch (e) {
+    autoConsolidateLive.lastError = 'auto-assign: ' + (e && e.message ? e.message : String(e))
   }
 
   // 记忆核心前端 API：与上面的工具共用同一个 cfg 闭包；修改设置后这里更新 cfg，定时任务下一分钟就按新值跑。

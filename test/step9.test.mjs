@@ -11,6 +11,7 @@ import {
 import { CONFIG_META, effectiveConfig, setConfigOverride } from '../lib/configpanel.js'
 import { buildAutoRecallContext, buildSessionOverview, installAutoHooks, FOLLOWUP_RE } from '../lib/routine.js'
 import { addPending } from '../lib/pending.js'
+import { assignAllCardsMode } from './_mode-fixture.mjs'
 
 let passed = 0
 function ok(name, fn) {
@@ -173,6 +174,7 @@ ok('9.5 自动注入精简：只列 id/标题/分数/命中词，不灌正文；
 await okAsync('9.6 pre-step 指代词用上文扩展；配置新增 5 项可调生效', async () => {
   await withRoot(async (root) => {
     addAnchor(root, { id: 'card-mem-9', title: '记忆核心自动化升级约定', weight: 4, topic: '工作', clues: ['记忆核心', '自动化'], body: 'SECRET_BODY_SHOULD_NOT_APPEAR' })
+    assignAllCardsMode(root)
     const handlers = {}
     const disposers = []
     const fakeCtx = {
@@ -201,8 +203,8 @@ await okAsync('9.6 pre-step 指代词用上文扩展；配置新增 5 项可调�
     assert.ok(live.stats.lastAutoRecallAt)
     for (const d of disposers) { try { d() } catch { /* 忽略 */ } }
 
-    // 配置：20 项 meta（含 recallEngine）；新增项可读可写可钳制
-    assert.equal(CONFIG_META.length, 20)
+// 配置：21 项 meta（含 recallEngine、journalRetainDays）；新增项可读可写可钳制
+assert.equal(CONFIG_META.length, 21)
     for (const k of ['recallClueLimit', 'recallMinRelevance', 'recallExemptQuota', 'recallTopicQuota', 'recallCooldownMinutes']) {
       assert.equal(CONFIG_META.some((m) => m.key === k), true)
     }
@@ -406,6 +408,7 @@ await okAsync('9.14 开工速览：新会话首条只带一次目录（全列知
     addKnowledge(root, { id: 'k-low', title: '低调但救命的经验：配色先定明暗', weight: 1, topic: '绘画', section: '绘画', useWhen: '动笔画之前', clues: ['配色'], body: 'KNOWLEDGE_SECRET_BODY' })
     const weights = [2, 3, 4, 5, 5, 4, 3]
     for (let i = 0; i < 7; i++) addAnchor(root, { id: `a-${i}`, title: `锚点卡${i}`, weight: weights[i], topic: i < 2 ? '重要' : '杂项', clues: [`暗号${i}`], createdAt: `2026-12-1${i}T10:00:00+08:00`, body: 'ANCHOR_SECRET_BODY' })
+    assignAllCardsMode(root)
     const now = new Date('2026-12-24T20:00:00+08:00')
     const cfg = { ...DEFAULT_CONFIG, root, autoRecall: true, autoOrganize: false, recallCooldownMinutes: 0, recallTopK: 5 }
     const ov = buildSessionOverview(root, cfg, { now })

@@ -10,6 +10,7 @@ import { addCandidate, addJournalEntry, listJournalDays } from '../lib/capture.j
 import { lastInitialReview } from '../lib/consolidate.js'
 import { listPending, addPending } from '../lib/pending.js'
 import { loadUsage, loadCards } from '../lib/retrieve.js'
+import { assignAllCardsMode } from './_mode-fixture.mjs'
 import { effectiveConfig, configReport, setConfigOverride } from '../lib/configpanel.js'
 import {
   runAutoMaintenance, loadAutoState, saveAutoState, buildAutoRecallContext, buildAutoReminder,
@@ -292,6 +293,7 @@ await okAsync('8.5 插件接线：自动钩子（pre-step 注入 / context 动�
   try {
     addAnchor(root, { id: 'card-auto-1', title: '自动预召回约定', weight: 4, topic: '工作', clues: ['记忆', '自动'], body: '每轮回复前自动检索相关卡片并注入。' })
     addCandidate(root, { eventId: 'e1', title: '待复核候选A', body: 'x', createdAt: new Date().toISOString() })
+    assignAllCardsMode(root)
     const tools = new Map()
     const sections = []
     const contexts = []
@@ -309,7 +311,7 @@ await okAsync('8.5 插件接线：自动钩子（pre-step 注入 / context 动�
     }
     const mod = await import('../index.js')
     mod.apply(ctx, { root, autoOrganize: true, autoRecall: true })
-  assert.equal(tools.size, 30)
+  assert.equal(tools.size, 32)
     assert.equal(sections.length, 1)
     assert.match(sections[0].text, /自动召回/)
     assert.equal(contexts.length, 1)
@@ -319,8 +321,8 @@ await okAsync('8.5 插件接线：自动钩子（pre-step 注入 / context 动�
     assert.equal(handlers['agent/pre-step'].length, 2) // 自动钩子 + 常驻心跳各挂一个
     assert.equal(handlers['agent/pre-step'].every((h) => typeof h.fn === 'function' && h.opts.prepend === true), true)
     assert.equal(typeof handlers['agent/created'][0].fn, 'function')
-    // 自动钩子的计时器 1 个 + 常驻心跳安装时注册的计时器 1 个（即使心跳默认关闭也留好清理函数）。
-    // 这个 mock 没有 webServer，前端接口不会额外注册路由清理 effect。
+    // 自动钩子的计时器 1 个 + 常驻心跳安装时注册的计时器 1 个（MODE-3 自动固化不再另设即时定时器，随间隔自动整理触发）
+    // （即使心跳默认关闭也留好清理函数）。这个 mock 没有 webServer，前端接口不会额外注册路由清理 effect。
     assert.equal(disposers.length, 2)
     // 模拟 Cordis 的洋葱式钩子链：每个 pre-step 监听器都把 next 往下传。
     const runPre = (payload, decision) => {
